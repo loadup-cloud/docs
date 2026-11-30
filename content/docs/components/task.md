@@ -54,9 +54,36 @@ loadup:
       "[order.expire]":
         max-attempts: 5
         lease: PT5M
+        backoff: fixed
         retry-delay: PT1M
-        exponential: false
+      "[order.notify]":
+        backoff: exponential
+        retry-delay: 10s
+      "[order.refresh]":
+        backoff: linear
+        retry-delay: 5s
+      "[order.recover]":
+        backoff: fibonacci
+        retry-delay: 5s
+      "[order.sync]":
+        backoff: sequence
+        retry-intervals: [5s, 30s, 2m]
 ```
+
+`types` 的键对应 `TaskHandler.taskType()`，含点的类型用 `"[order.expire]"` 保留完整键名。各类型可覆盖
+`max-attempts`（含首次执行，默认 8）和 `lease`（默认 2 分钟）。省略 `backoff` 时使用指数退避，基础间隔继承全局
+`retry-delay`（默认 5 秒）。
+
+| `backoff` | 间隔配置 | 失败后的间隔 |
+|---|---|---|
+| `fixed` | `retry-delay`，可继承全局值 | 每次等待相同时间 |
+| `exponential` | `retry-delay`，可继承全局值 | 首次等待基础间隔，随后翻倍，指数最高为 20，最终间隔最多 24 小时 |
+| `linear` | `retry-delay`，可继承全局值 | 基础间隔乘以本次尝试序号，依次为 1、2、3、4 倍，最多 24 小时 |
+| `fibonacci` | `retry-delay`，可继承全局值 | 基础间隔依次乘以 1、1、2、3、5、8 等斐波那契数，最多 24 小时 |
+| `sequence` | 非空 `retry-intervals` | 首次失败取第一项，后续依次取值，用完后沿用最后一项 |
+
+间隔有效范围为 1 毫秒到 24 小时。序列策略使用 `retry-intervals`，其余策略使用 `retry-delay`。
+原类型配置中的 `exponential: false` 改为 `backoff: fixed`，`exponential: true` 改为 `backoff: exponential`。
 
 `db-type` 选择 `pg` 或 `mysql`，默认 `pg`。MySQL 使用 8.0.17 及以上版本和 InnoDB。运行时查询集中在 `TaskSql.Query` 中，由 `db-type` 选择对应方言。配置只选择 SQL，数据库连接仍由应用提供。
 
@@ -71,7 +98,8 @@ ScriptUtils.executeSqlScript(connection, TaskSchema.initialScript(taskProperties
 `ops_task` 和 `ops_task_operation`。直接执行原始 SQL 文件会使用默认前缀 `loadup_`。已有库更换前缀时，应通过新的版本化迁移重命名已有表及索引。
 
 `trigger` 选择扫描入口。默认 `local`，上一批结束后按 `poll-interval` 等待，默认 1 分钟。`scheduler` 关闭本地轮询，由
-Scheduler 唤醒同一个 Dispatcher。每次最多处理 `batch-size` 条（默认 10），逐条领取后立即执行。
+Scheduler 唤醒同一个 Dispatcher。每次扫描按任务类型轮流领取，每轮从每个类型最多领取一条，每个类型在一次扫描中累计最多领取
+`batch-size` 条（默认 10）。某个类型当前没有可领取的任务时，本次扫描跳过该类型并继续处理其他类型。逐条领取后立即执行。
 
 使用 Scheduler 时，应用需引入一个 Scheduler binder（Local 或 PowerJob）。例如：
 
@@ -99,9 +127,6 @@ submit 返回任务 ID；find(id) 查询完整任务，find(type,bizId) 返回�
 PENDING/RUNNING/FAILED；reschedule(id,time) 支持 PENDING/FAILED/CANCELLED；retryFailed(id,operator,reason) 只接受
 FAILED，保留任务 ID、payload 和原计划时间并记录人工操作。
 
-`types` 可省略或配置为空。默认最多尝试 8 次（含首次执行），租约 2 分钟，重试从 5 秒开始按指数退避，最长 24 小时。按类型可覆盖
-`max-attempts`、`lease`、`retry-delay`、`exponential`，部分覆盖继承全局默认值。`exponential: false` 使用固定间隔。
-
 提交时把初始计划写入 `next_execute_at`，同时保存 `max_attempts`。领取时按当前类型配置计算 `lease_until`。失败且还有次数时，按当前类型配置更新
 `next_execute_at`；次数耗尽时进入 FAILED。状态变更更新 `updated_at`
 ，成功确认直接删除任务行。租约与退避以数据库时钟为准。业务截止时间由业务记录保存。应用与数据库会话应使用一致的时区。
@@ -114,7 +139,7 @@ FAILED，保留任务 ID、payload 和原计划时间并记录人工操作。
 | 去重             | 同一任务类型与业务 ID 返回同一任务 ID，载荷不同则冲突。重复提交保留当前执行时间，需要改期时调用 reschedule |
 | 立即/定时执行    | 同一提交接口；到期后领取，不保证精确触发时刻                                                               |
 | 多实例与崩溃恢复 | SKIP LOCKED + claim token + 有效租约确认                                                                   |
-| 失败恢复         | 有限指数退避、人工重试审计、取消与改期                                                                     |
+| 失败恢复         | 按类型选择固定间隔、指数退避、线性退避、斐波那契退避或间隔序列，支持人工重试审计、取消与改期                 |
 | 完成清理         | 有效领取者成功确认后直接删除任务行                                                                         |
 | 执行保证         | 至少一次，无顺序或恰好一次保证                                                                             |
 | 续租、归档       | 尚未提供；Handler 必须幂等，租约覆盖正常处理时间                                                           |
@@ -157,12 +182,19 @@ sequenceDiagram
 
 TaskDispatcher 挂起调用方事务；领取、确认与人工操作使用独立短事务。数据库时间决定就绪、租约与重试，避免节点时钟差。按空闲执行容量逐条领取，不预领整批。任务行只保留下次执行时间与提交时的尝试上限。领取和失败时读取类型配置，分别计算租约截止时间和重试时间。业务截止时间仍由业务表维护。
 
+失败确认读取任务行保存的尝试上限。尚有剩余次数时，按任务类型选择退避适配器，以本次领取的尝试序号计算延迟。支持固定间隔、指数退避、线性退避、斐波那契退避和指定间隔序列。
+确认 SQL 将延迟加到数据库当前时间并写入 `next_execute_at`。配置变更影响之后计算的延迟，已经写入的执行时间按原值调度。
+
 PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽进入 FAILED。过期 RUNNING 可重领或进入 FAILED。取消清空 token；改期和人工重试清零 attempts。旧执行者不能回写新状态，但可能仍产生外部副作用，业务幂等依然必要。
 
 数据库对 `(task_type, biz_id)` 建立唯一约束。同一业务下的独立投递或下一代任务使用不同 bizId。任务 payload、type 和业务 ID 在登记后保持不变。重复提交不会重置队列时间，主动改期通过 reschedule。去重只覆盖仍在队列表中的记录。成功删除后，由业务结果或唯一约束提供长效幂等。
 
 完成后查询从业务状态读取结果。应用可以从已提交的业务结果推导完成，任务尝试次数随队列行一起删除。
 
-本地 TaskWorker 是默认触发入口，按固定延迟扫描。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。两个入口默认每分钟扫描，每批最多 10 条。Handler 默认串行处理；显式启用并发的 Handler 通过虚拟线程执行，单批最多同时执行四条。每条任务独立领取、确认或重试。Dispatcher 根据本地 Handler 生成类型白名单，task-type 只能缩小范围；白名单为空不扫描。慢任务和关键投递可分别部署执行节点。
+本地 TaskWorker 是默认触发入口，按固定延迟扫描。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。
+两个入口默认每分钟扫描。Dispatcher 根据本地 Handler 生成类型白名单，task-type 只能缩小范围；白名单为空不扫描。
+每次扫描按白名单轮转，每轮每个类型最多领取一条，直到该类型领取不到就绪任务或达到每类型的批次上限（默认 10 条）。
+领取顺序在每个类型内仍按数据库查询排序。Handler 默认串行处理；显式启用并发的 Handler 通过虚拟线程执行，所有类型共享每次扫描的四个执行槽。
+每条任务独立领取、确认或重试。慢任务和关键投递可分别部署执行节点。
 
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
