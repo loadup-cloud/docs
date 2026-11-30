@@ -26,8 +26,8 @@ title: "LoadUp BOM"
 ```
 
 然后按需声明具体 commons 或 components 制品，不需要为受本 BOM 管理的坐标重复写版本。
-消费通用业务模块时另外导入 `loadup-modules-bom`；使用 Testify 时另外导入 `loadup-testify-bom`。
-各产品 BOM 跟随所属仓库版本；Modules、Testify BOM 导入配套 Framework BOM，Pay BOM 导入 Framework 与 Modules BOM。
+消费通用业务模块时另外导入 `loadup-modules-bom`。使用 Testify 时按测试作用域直接声明 [Starter 依赖](../testing/)。
+各产品 BOM 跟随所属仓库版本；Modules BOM 导入配套 Framework BOM，Pay BOM 导入 Framework 与 Modules BOM。
 已导入上层产品 BOM 的消费方无需重复导入 Framework BOM。版本调整及依赖边界见 [ARCHITECTURE.md](./#architecture)。
 
 平台基线为 Spring Boot 4.2.0、Spring Framework 7.1.0、Spring Security 7.2.0 和 Spring Cloud 2026.0.0。
@@ -88,7 +88,6 @@ jar。
 |---|---|---|
 | `loadup-framework-bom` | loadup-framework | commons、components、框架第三方依赖 |
 | `loadup-modules-bom` | loadup-modules | 通用业务 JAR 与配套 Framework BOM |
-| `loadup-testify-bom` | loadup-testify | Testify core、starter 与配套 Framework BOM |
 | `loadup-pay-bom` | loadup-pay | Pay 制品与配套 Framework、Modules BOM |
 
 各 BOM 是 `packaging=pom` 的独立发布制品，不继承所属仓库 parent。Framework BOM 的本仓库制品版本取自自身 `${project.version}`；
