@@ -19,7 +19,7 @@ Testify 为 Spring Boot 集成测试管理用例级数据库夹具。测试代�
     </dependency>
     <dependency>
         <groupId>io.github.loadup-cloud</groupId>
-        <artifactId>loadup-testify-spring-boot-starter</artifactId>
+        <artifactId>loadup-testify</artifactId>
         <version>0.0.1-SNAPSHOT</version>
         <scope>test</scope>
     </dependency>
@@ -167,6 +167,8 @@ db.eventually(Duration.ofSeconds(3)).expect(row, "status", "PROCESSED");
 | `expectJson` | 接受 JSON 文本、Map、List 或 JsonNode，比较完整结构。对象键顺序无关，数组顺序参与比较。 |
 | `eventually` | 为通过该入口登记的每条期望配置轮询上限。缺行或值不符会重读，SQL 错误或多行命中立即失败。 |
 
+已有代码负责数据准备和清理时，可在业务读取快照内调用 `db.assertNow().expect(row, "state", "SUCCEEDED")`。它使用当前事务执行单次只读查询，键无需登记，也不会加入测试结束时的清理范围。
+
 异步任务若仍会写入本例数据，测试应在最终清理前等待任务完成。测试方法失败时直接进入收尾，Testify 仍会清理已登记的键。
 
 ## 5. 运行与排查
@@ -189,13 +191,13 @@ Testify 以 JUnit 测试调用为数据隔离单位。业务夹具描述数据�
 
 ### 制品与包边界
 
-Testify 发布一个 `io.github.loadup-cloud:loadup-testify-spring-boot-starter` JAR。夹具契约和运行实现具有相同的消费入口和发布周期，由 Java 包区分职责。源码示例与集成测试放在测试源集。POM 导入 Framework BOM 管理 LoadUp 依赖。
+Testify 发布一个 `io.github.loadup-cloud:loadup-testify` JAR。夹具契约和运行实现具有相同的消费入口和发布周期，由 Java 包区分职责。源码示例与集成测试放在测试源集。POM 导入 Framework BOM 管理 LoadUp 依赖。
 
 ```mermaid
 flowchart LR
     Consumer["消费项目的测试"]
     Samples["src/test：示例与回归"]
-    subgraph Starter["loadup-testify-spring-boot-starter"]
+    subgraph Starter["loadup-testify"]
         API["fixture：计划、键和断言契约"]
         Runtime["starter.fixture：JUnit 扩展、JDBC 会话和比较"]
         Runtime --> API
@@ -298,9 +300,12 @@ flowchart TD
 
 数据库期望按登记顺序执行，每次查询按完整键定位单行。缺行与字段不符可以轮询，多行命中或 SQL 错误立即失败。轮询使用单调时钟限定各条断言的等待时间，单次 JDBC 请求时限由数据源控制。数字、时间和 JSON 比较策略在 Starter 内部。数据库断言失败同样会进入清理。
 
+即时断言与延迟断言共享字段比较和唯一行校验。即时断言使用当前线程绑定的 JDBC 连接，数据准备与清理由调用方负责。
+
 ### 验证入口
 
 - `UserServiceIT`、`FixtureLifecycleIT` 和 `FixtureRelationsIT` 验证 MySQL 上的计划执行、精确断言、并行隔离、回滚和清理。
 - UPMS 消费试点在 PostgreSQL 18 上验证创建和查询部门下用户。
+- Pay 消费试点在 PostgreSQL 18 上验证 Payment、Acquire 和 Realtime 的按键即时断言。
 
 接入和运行命令见 [接入手册](./)。
