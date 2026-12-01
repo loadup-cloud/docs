@@ -180,6 +180,11 @@ flowchart TD
 
 Spring Boot 创建 Flyway、解析 `{vendor}` 并应用 `spring.flyway.*`。LoadUp 的自定义器将固定 schema 应用于 `defaultSchema` 和 `schemas`，并将默认扫描位置收窄到 `classpath:db/migration/common`。应用选择明确的迁移位置，每个应用的所选脚本共享一个历史记录。脚本使用当前 schema 下的未限定表名。开发期结构变更直接更新初始化脚本。
 
+### JDBC 方言
+
+`JdbcDialect` 从业务实际使用的连接读取数据库产品名。Sequence、Task 和 GlobalUnique 在创建持久化实现时解析方言，再由各组件选择自己的 SQL。
+生成空库 DDL 时，调用者显式传入目标方言即可，无需建立数据库连接。
+
 ### 序列分配
 
 `BusinessIdGenerator` 在 Sequence 可用时提供默认应用 ID。Sequence 通过 Spring JDBC 以独立的 `REQUIRES_NEW` 事务预留区间，按 schema 内唯一 `scope_key` 更新分配上界，业务回滚后号码仍然有效。号段表自身的代理主键使用独立的 `RandomIdGenerator`，以便初始化业务 ID 的序列。

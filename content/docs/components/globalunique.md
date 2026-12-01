@@ -34,7 +34,6 @@ public void createOrder(OrderCreateCommand command) {
 loadup:
   global-unique:
     enabled: true
-    db-type: pg
     table-prefix: "loadup_"
   database:
     schema: loadup_payment  # fixed business schema
@@ -49,7 +48,7 @@ ID、审计时间和删除标记。数据库隔离现状见 [database README](..
 
 ## 建表与前缀
 
-`db-type` 支持 `pg`（默认）和 `mysql`（MySQL 8.0.17 及以上，InnoDB）。MySQL 部署将 JDBC URL 指向
+GlobalUnique 从 JDBC 连接元数据识别 PostgreSQL 或 MySQL。MySQL 使用 8.0.17 及以上版本和 InnoDB。MySQL 部署将 JDBC URL 指向
 `loadup.database.schema` 指定的数据库，并设置 `loadup.database.sequence.enabled=false`，通过应用提供的 `IdGenerator`
 Bean 生成 ID。
 
