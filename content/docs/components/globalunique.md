@@ -38,8 +38,9 @@ loadup:
     table-prefix: "loadup_"
   database:
     schema: loadup_payment  # fixed business schema
+spring:
   flyway:
-    locations: classpath:db/migration
+    locations: classpath:db/migration/pay/{vendor}/merchantcenter
 ```
 
 API 在本部署范围内声明幂等键；数据库唯一维度为 `biz_type + unique_key`，不含 `tenant_id`。一套部署只服务一个租户并固定使用

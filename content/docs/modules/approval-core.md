@@ -10,7 +10,7 @@ sidebar:
 
 `ApprovalAutoConfiguration` 在存在单一 DataSource 和 `TaskTemplate` 时装配存储、服务和结果投递；没有自定义 `ApprovalDirectory` 时，在 UPMS Facade 齐备后注册 UPMS 适配器。独立部署也可提供自己的 `ApprovalDirectory` Bean。
 
-宿主 Flyway 需包含 `classpath:db/migration/framework/approval`，脚本位于 `src/main/resources/db/migration/framework/approval/`。HTTP 宿主另装 web。部署与权限配置见[模块 README](../approval/)，流程与事务边界见[架构设计](../approval/#architecture)。
+宿主 Flyway 需包含 `classpath:db/migration/modules/{vendor}/approval`，脚本位于 `src/main/resources/db/migration/modules/{vendor}/approval/`。HTTP 宿主另装 web。部署与权限配置见[模块 README](../approval/)，流程与事务边界见[架构设计](../approval/#architecture)。
 
 ---
 
@@ -23,7 +23,7 @@ Core 实现 client 契约并拥有审批状态变更、事务和数据访问。
 
 `ApprovalAutoConfiguration` 创建 `ApprovalStore`，并在目录 Bean 可用时创建 `ApprovalService` 作为 `ApprovalFacade`。默认目录适配器 `UpmsApprovalDirectory` 将 UPMS 用户、角色、部门和账户安全 Facade 映射为审批候选查询。`ApprovalService` 执行模板校验、实例创建、办理、撤回及换人；`ApprovalStore` 负责 SQL 持久化。`ApprovalReminder` 和 `ApprovalDelivery` 接入可靠任务，后者调用可选 `ApprovalOutcomeHandler` 或 webhook 配置完成结果投递。
 
-自动配置要求单一 DataSource 和 `TaskTemplate`。身份目录可由 UPMS 自动提供，也可由宿主实现 `ApprovalDirectory`。迁移脚本在 `src/main/resources/db/migration/framework/approval/V20261125000001__create_approval.sql`，宿主需把该路径加入 Flyway 扫描。
+自动配置要求单一 DataSource 和 `TaskTemplate`。身份目录可由 UPMS 自动提供，也可由宿主实现 `ApprovalDirectory`。迁移脚本在 `src/main/resources/db/migration/modules/{vendor}/approval/V20261125000001__create_approval.sql`，宿主需把该路径加入 Flyway 扫描。
 
 ### 边界
 

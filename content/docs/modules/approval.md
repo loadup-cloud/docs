@@ -11,7 +11,7 @@ title: "LoadUp Approval"
 
 - 同进程业务依赖 `loadup-modules-approval-client`，宿主安装 `loadup-modules-approval-core`。HTTP 宿主安装
   `loadup-modules-approval-web` 并启用资源服务器认证。模块使用宿主的 DataSource、事务管理器和可靠任务组件。
-- 在宿主 Flyway 路径中加入 `classpath:db/migration/framework/approval`。可靠任务表由宿主安装。LoadUp Boot
+- 在宿主 Flyway 路径中加入 `classpath:db/migration/modules/{vendor}/approval`。可靠任务表由宿主安装。LoadUp Boot
   已加入审批依赖和迁移路径。审批迁移为独立的新增表，应用回退时可保留这些数据。
 - 在 UPMS 为每个业务应用设置独立编码，例如 `asset`。授权后重新登录以刷新身份令牌，从 Admin
   的“审批管理”打开应用并建立首个流程。模板步骤、角色、部门和具体人选均在页面或管理 API 中维护。

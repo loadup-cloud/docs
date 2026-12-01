@@ -15,7 +15,7 @@ sidebar:
 </dependency>
 ```
 
-宿主提供共享数据源、JDBC 事务、Database 的序列分配表和 Framework `TaskTemplate`。将 `classpath:db/migration/modules/gotone` 纳入 Flyway，迁移完成后创建账号并发布服务编码。配置 `loadup.modules.gotone.enabled=false` 可关闭组件装配。启用 `IN_APP` 渠道时组合 Inbox Core，并让两个模块共享事务。
+宿主提供共享数据源、JDBC 事务、Database 的序列分配表和 Framework `TaskTemplate`。将 `classpath:db/migration/modules/{vendor}/gotone` 纳入 Flyway，迁移完成后创建账号并发布服务编码。配置 `loadup.modules.gotone.enabled=false` 可关闭组件装配。启用 `IN_APP` 渠道时组合 Inbox Core，并让两个模块共享事务。
 
 [渠道配置、任务类型与接入检查](../gotone/) · [本层架构](./#architecture)
 

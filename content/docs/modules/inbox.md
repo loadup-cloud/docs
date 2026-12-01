@@ -13,7 +13,7 @@ Inbox 保存当前用户收到的站内信，提供分页查询、未读计数�
 | `loadup-modules-inbox-web`    | 通过 `/api/inbox` 处理收件人请求。收件人 ID 取自登录身份。                          |
 
 三个 JAR 由 `loadup-modules-bom` 管理，groupId 为 `io.github.loadup-cloud`。宿主接入 `inbox-web` 并将
-`classpath:db/migration/modules/inbox` 加入 Flyway，在新 schema 中初始化 `inbox_message`，同时提供 Database
+`classpath:db/migration/modules/{vendor}/inbox` 加入 Flyway，在新 schema 中初始化 `inbox_message`，同时提供 Database
 组件所需的序列分配表。Inbox 模块开关为 `loadup.modules.inbox.enabled`，Web 开关为 `loadup.modules.inbox.web.enabled`。
 
 Gotone 的 `IN_APP` 任务传入收件人 ID、渲染内容和稳定的 `deliveryId`。Inbox 以 `(recipient_id, request_key)`
@@ -53,7 +53,7 @@ Inbox
 | `inbox-core`   | `InboxReceiverService`、`InboxService` 校验输入并执行用例；`InboxGatewayImpl` 通过 MyBatis-Flex 读写 `inbox_message`。 |
 | `inbox-web`    | 从登录主体取得收件人 ID，映射查询和状态 API。                                                                          |
 
-Flyway 脚本 `db/migration/modules/inbox/V20261126000001__create_inbox.sql` 建立消息表，并以 `(recipient_id, request_key)`
+Flyway 脚本 `db/migration/modules/{vendor}/inbox/V20261126000001__create_inbox.sql` 建立消息表，并以 `(recipient_id, request_key)`
 唯一约束保证同一收件人的重复投递不会新增消息。Core 持久化自动配置要求单一 DataSource 且 `loadup.modules.inbox.enabled`
 未关闭；Web 自动配置要求 `InboxFacade` 可用且 `loadup.modules.inbox.web.enabled` 未关闭。
 

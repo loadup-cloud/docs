@@ -28,7 +28,7 @@ loadup:
       audience: orders
 ```
 
-独立授权服务还需启用 `auth-server.enabled`，配置 issuer、audience、KMS signing key；启用 JDBC 时显式引入 JDBC/Flyway/数据库驱动并加入 `classpath:db/loadup-oauth`。
+独立授权服务还需启用 `auth-server.enabled`，配置 issuer、audience、KMS signing key；启用 JDBC 时显式引入 JDBC/Flyway/数据库驱动并加入 `classpath:db/migration/framework/common/oauth2-server` 和 `classpath:db/migration/framework/{vendor}/oauth2-server`。
 协议链不读取 YAML 客户端目录。管理方通过 `OAuthClientManager` 创建和更新注册；它使用 Spring `RegisteredClient` 作为授权字段输入，并负责生成和散列客户端凭证。不要直接将此管理对象暴露为未经保护的 HTTP API；嵌入它的管理边界必须认证并授权调用者。
 
 ### 签名密钥轮换
@@ -99,8 +99,8 @@ sequenceDiagram
 
 ### 数据库迁移
 
-Core 提供 PostgreSQL 协议表迁移位置 `classpath:db/loadup-oauth`，包含客户端、授权和同意表。
-迁移资源放在默认 db/migration 扫描目录之外，由应用显式纳入 Flyway locations，不自动执行初始化 SQL。原始注册/授权迁移内容及版本描述保持不变，以保留既有 Flyway 校验值。
+Core 在 `classpath:db/migration/framework/{vendor}/oauth2-server` 提供 PostgreSQL 与 MySQL 的客户端、授权、注册锁表迁移，在 `classpath:db/migration/framework/common/oauth2-server` 提供共用的同意表迁移。
+宿主应用显式选择 OAuth 的方言目录和共用目录，启动时由 Flyway 执行。
 Pay 特定的旧 settings 清理由 Pay 自身迁移负责。
 
 ### 测试

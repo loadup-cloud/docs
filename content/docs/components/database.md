@@ -36,9 +36,10 @@ spring:
 
 - Hikari `schema` 或 JDBC URL 的 `currentSchema` 如有显式配置，必须与目标一致。启动拒绝非空的 Hikari `connection-init-sql` 和 JDBC `options`，包括 Hikari 提供的驱动属性。
 - PostgreSQL 启动校验 `current_schema()` 和完整 `search_path`。搜索路径只能包含配置的 schema，应用运行账号需获得相应权限。
-- MySQL 选择 8.0.17 或以上版本，JDBC URL 中的数据库名与 `loadup.database.schema` 一致。启动通过 `SELECT DATABASE()` 校验实际连接目标。
-- 启用 Flyway 时，按数据库添加 JDBC 驱动和 Flyway 数据库模块。PostgreSQL 使用 `org.postgresql:postgresql` 和 `org.flywaydb:flyway-database-postgresql`，MySQL 使用 `com.mysql:mysql-connector-j` 和 `org.flywaydb:flyway-mysql`。通过 `loadup.flyway.locations` 纳入该部署的迁移目录。通用迁移根也会发现依赖 JAR 的匹配资源。
-- 组件表模板位于 `db/schema`。在空 schema 初始化时将需要的模板纳入应用迁移。已发布的迁移版本保持内容不变，升级追加新版本。
+- MySQL 选择 8.0.17 或以上版本，JDBC URL 中的数据库名与 `loadup.database.schema` 一致。启动通过 `SELECT DATABASE()` 校验实际连接目标。MySQL JDBC URL 会让框架默认选用 READ COMMITTED 以及 Task、GlobalUnique 的 MySQL 方言。
+- 启用 Flyway 时，按数据库添加 JDBC 驱动和 Flyway 数据库模块。PostgreSQL 使用 `org.postgresql:postgresql` 和 `org.flywaydb:flyway-database-postgresql`，MySQL 使用 `com.mysql:mysql-connector-j` 和 `org.flywaydb:flyway-mysql`。在 `spring.flyway.locations` 中显式选择 `classpath:db/migration/<归属>/{vendor}/<应用或模块>`。路径中的 `{vendor}` 按实际 JDBC 产品解析为 `postgresql` 或 `mysql`。共享 SQL 使用同一归属的 `common` 目录。
+- Flyway 的启用、脚本目录、历史表、初始化 SQL 和校验选项均使用 `spring.flyway.*`。LoadUp 使用 `loadup.database.schema` 作为唯一迁移 schema。设置 `spring.flyway.enabled=false` 可关闭 Flyway。
+- 组件表模板位于各组件的资源目录。在空 schema 初始化时，由宿主将所需模板纳入应用迁移。开发期结构变化直接更新初始脚本。
 
 Task、Scheduler 和 Transfer 使用同一数据源。部署身份通过 `DeploymentIdentity` 表达，锁、AsyncResult 和 DFS 使用各自配置的部署命名空间。
 
@@ -51,16 +52,25 @@ Task、Scheduler 和 Transfer 使用同一数据源。部署身份通过 `Deploy
 
 ## 业务 ID 与序列
 
-启用 Sequence 时，默认 `IdGenerator` 为 `BusinessIdGenerator`。持久化写入显式申请 ID。消费应用可以提供单一 `IdGenerator` Bean（如 `UuidV7IdGenerator`）替换默认实现。关闭 `loadup.database.sequence.enabled` 时必须提供替代实现。显式设置的 ID 保留。
+启用 Sequence 时，默认 `IdGenerator` 为 `BusinessIdGenerator`。新增记录的代理主键由写入方显式调用 `IdGenerator.generate()` 生成，默认长度为 32 个字符，配置扩展码后最长为 64 个字符。写入时保留已有 ID，以及来源系统标识、共享主键或复合主键。消费应用可以提供单一 `IdGenerator` Bean 替换默认实现。关闭 `loadup.database.sequence.enabled` 时必须提供替代实现。
 
 Sequence 默认开启，号段分配器根据 JDBC 连接元数据选择 SQL。使用前，将对应脚本作为应用自有版本化迁移纳入 Flyway。
 
 | 数据库 | 号段表脚本 |
 | --- | --- |
-| PostgreSQL | `db/schema/sequence_allocation.sql` |
-| MySQL | `db/schema/mysql/V1__sequence_allocation.sql` |
+| PostgreSQL | `db/sequence/pg/schema.sql` |
+| MySQL | `db/sequence/mysql/schema.sql` |
 
-MySQL 独立初始化号段表时，可以将 `loadup.flyway.locations` 指向 `classpath:db/schema/mysql`。和业务迁移共用版本序列时，把脚本复制到应用自己的 MySQL 迁移目录，并分配该目录中的下一可用版本。
+组件提供未编号的 schema 模板。应用将对应方言的模板放入自己的 Flyway 迁移目录，并使用应用的迁移版本。
+
+号段表名由 `loadup.database.sequence.table-prefix` 配置，默认前缀为 `loadup_`。例如 `ops_` 对应 `ops_sequence_allocation`。
+前缀支持空字符串。非空时以小写字母开头，只含小写 ASCII 字母、数字或下划线，最长 43 个字符。
+
+新库使用自定义前缀时，在宿主的版本化迁移中执行带前缀的 DDL。Java 迁移可把绑定后的 `SequenceProperties` 和迁移连接传给组件：
+
+```java
+ScriptUtils.executeSqlScript(connection, SequenceSchema.initialScript(connection, sequenceProperties));
+```
 
 每个编码站点应有一个权威分配数据库。故障切换或恢复时保留已提交的分配上界，限制序列行被删除或重置。
 
@@ -69,6 +79,7 @@ loadup:
   database:
     sequence:
       enabled: true
+      table-prefix: loadup_
       step: 10000
       max-scopes: 1024
       prefetch-threads: 2
@@ -167,13 +178,16 @@ flowchart TD
 
 数据库角色负责实际访问边界。迁移与运行账号按部署分权，跨 schema 权限需在目标数据库验收。非关系存储按部署配置自己的命名空间。
 
-`LoadUpFlywayAutoConfiguration` 将相同 schema 应用于 `defaultSchema` 和 `schemas`。应用选择明确的迁移位置，每个应用的所选脚本共享一个历史记录。脚本使用当前 schema 下的未限定表名，已发布版本保留原内容。
+Spring Boot 创建 Flyway、解析 `{vendor}` 并应用 `spring.flyway.*`。LoadUp 的自定义器将固定 schema 应用于 `defaultSchema` 和 `schemas`，并将默认扫描位置收窄到 `classpath:db/migration/common`。应用选择明确的迁移位置，每个应用的所选脚本共享一个历史记录。脚本使用当前 schema 下的未限定表名。开发期结构变更直接更新初始化脚本。
 
 ### 序列分配
 
-`BusinessIdGenerator` 在 Sequence 可用时提供默认应用 ID。Sequence 通过 Spring JDBC 以独立的 `REQUIRES_NEW` 事务预留区间，按 schema 内唯一 `scope_key` 更新分配上界，业务回滚后号码仍然有效。
+`BusinessIdGenerator` 在 Sequence 可用时提供默认应用 ID。Sequence 通过 Spring JDBC 以独立的 `REQUIRES_NEW` 事务预留区间，按 schema 内唯一 `scope_key` 更新分配上界，业务回滚后号码仍然有效。号段表自身的代理主键使用独立的 `RandomIdGenerator`，以便初始化业务 ID 的序列。
 
-分配器启动时从数据源识别方言。PostgreSQL 用 `ON CONFLICT (scope_key) DO NOTHING`，MySQL 用 InnoDB 的 `ON DUPLICATE KEY UPDATE` 锁定已存在的记录并保留原值。两种数据库随后都按作用域执行 `SELECT … FOR UPDATE`、校验原始上限并推进已分配上界。MySQL DDL 从专用 Flyway 目录加载，作用域键使用区分大小写的排序规则。
+分配器启动时从数据源识别方言。PostgreSQL 用 `ON CONFLICT (scope_key) DO NOTHING`，MySQL 用 InnoDB 的 `ON DUPLICATE KEY UPDATE` 锁定已存在的记录并保留原值。两种数据库随后都按作用域执行 `SELECT … FOR UPDATE`、校验原始上限并推进已分配上界。两种方言的模板都放在 `db/sequence/<方言>/schema.sql`，并在建表语句中声明作用域唯一约束。MySQL 的作用域键使用区分大小写的 ASCII 排序规则。
+
+分配器从 `SequenceProperties` 取得经过校验的表名，所有写入和行锁查询共用该表名。
+`SequenceSchema` 从迁移连接识别方言，使用相同配置生成表、索引和约束名。模板使用默认表名，部署应用管理各自的 Flyway 版本。
 
 每个作用域持有一个活跃区间和最多一个备用区间，剩余 20% 时开始预取。热路径用原子操作领取号段中的号码，并发冷启动共享一次分配。初始化和死锁等短暂故障在新事务中有限重试并加入抖动。预取失败保留当前区间，失败冷却抑制重复分配请求。队列拒绝、超时、容量耗尽、最大值不一致和作用域接纳失败通过带 `DatabaseResultCodeEnum` 的 `CommonException` 报告。
 

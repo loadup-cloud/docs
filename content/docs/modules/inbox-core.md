@@ -8,7 +8,7 @@ sidebar:
 
 `loadup-modules-inbox-core` 实现消息入箱和收件人操作，Maven 坐标为 `io.github.loadup-cloud:loadup-modules-inbox-core`。它依赖 client、LoadUp Database 和 Runtime 组件。
 
-`InboxReceiverService` 校验接收内容与站内路径；`InboxService` 实现列表、计数、已读和归档；`InboxGatewayImpl` 以 `(recipient_id, request_key)` 去重，并在重复键时保留原消息。单一 DataSource 下自动装配，`loadup.modules.inbox.enabled=false` 可关闭。宿主将 `classpath:db/migration/modules/inbox` 加入 Flyway 并提供 Database 序列分配表。
+`InboxReceiverService` 校验接收内容与站内路径；`InboxService` 实现列表、计数、已读和归档；`InboxGatewayImpl` 以 `(recipient_id, request_key)` 去重，并在重复键时保留原消息。单一 DataSource 下自动装配，`loadup.modules.inbox.enabled=false` 可关闭。宿主将 `classpath:db/migration/modules/{vendor}/inbox` 加入 Flyway 并提供 Database 序列分配表。
 
 HTTP 接口由 web 提供。模块部署和 Gotone 同事务的条件见[Inbox 架构](../inbox/#architecture)。
 
@@ -29,4 +29,4 @@ Core 实现 client 契约，保持业务消息规则和数据库访问分离。
 
 Gotone `InboxDeliveryHandler` 在同一 JDBC 事务中调用 `InboxReceiver.receive` 并把 delivery 更新为 `SENT`。唯一键重试可让外层投递任务正常结束。需要共享同一 DataSource 和事务管理器；跨进程 HTTP 调用不具备该原子性。
 
-Flyway 迁移为 `src/main/resources/db/migration/modules/inbox/V20261126000001__create_inbox.sql`。核心投递和收件人访问路径见[父级架构](../inbox/#architecture)。
+Flyway 迁移为 `src/main/resources/db/migration/modules/{vendor}/inbox/V20261126000001__create_inbox.sql`。核心投递和收件人访问路径见[父级架构](../inbox/#architecture)。
