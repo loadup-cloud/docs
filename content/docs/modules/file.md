@@ -36,6 +36,8 @@ API。
 
 Web API 与配置见 [Web 适配说明](../file-web/)，设计见 [ARCHITECTURE.md](./#architecture)。
 
+下载返回 File 自有的 `FileDownload`，调用方使用 `try-with-resources` 关闭内容流。结果携带实际读取的存储对象 ID 与字节数，便于调用方校验快照。
+
 ## 模块选择
 
 本目录的 Maven 坐标 `loadup-modules-file` 为聚合 POM。业务接入选择具体 jar，版本由根 BOM 管理：
@@ -82,6 +84,34 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 `spring.flyway.locations` 中显式加入 `classpath:db/migration/modules/{vendor}/file`，与应用自己的迁移共同自动执行。
 不要用共享根 `classpath:db/migration` 表达应用隔离；它也会扫描依赖 JAR。
 
+## S3 直传与提交归档
+
+启用 S3 binder 后，File 自动提供下列认证接口。原 `POST /files` 的浏览器 multipart 路径拒绝文件写入。
+后端生成导出文件等用例仍可使用 `FileResourceFacade.upload`。
+
+| 入口 | 调用方式 |
+|---|---|
+| `GET /files/upload-mode` | 查询当前部署的浏览器上传方式，`direct: true` 表示启用直传 |
+| `POST /files/uploads` | 提交 `filename`、`contentType`、`size`，取得 `token`、`partSize`、`partCount`、`expiresAt` |
+| `POST /files/uploads/{token}/grant` | 单对象模式直接调用。分片模式提供 `?partNumber=1` 等参数，片号从 1 开始 |
+| `POST /files/uploads/{token}/complete` | 文件或全部分片上传完成后调用。服务端核对已写入的字节并关闭分片上传 |
+| `POST /files/uploads/{token}/archive` | 用户确认提交后调用，将自己的会话排入独立文件资源归档队列。可使用同一 token 重试 |
+| `GET /files/uploads/{token}` | 查询自己的会话状态，`ARCHIVED` 后可用 token 作为正式文件 ID |
+
+`partSize=0` 使用一次 PUT，超过 16 MiB 的文件按 16 MiB 切片。当前单文件最大 5,000,000,000 字节。
+会话有效 24 小时，每次签名最多有效 10 分钟，签名过期可在会话内重新获取。重试分片时只需重传该片。
+以 `fetch(grant.url, { method: 'PUT', headers: grant.headers, body: blob, credentials: 'omit' })`
+直接传送原始 Blob。分片使用 `file.slice(start, end)`，最后一片按实际剩余长度发送。
+
+独立文件归档到 `resources/file-resource/standalone/{token}`，元数据归会话所有者，归档时无需创建业务引用。
+表单提交请求可携带 `uploadTokens`。其他业务在鉴权和校验完成后，在保存业务数据的同一事务调用
+`FileUploadFacade.archive(owner, token, referenceType, referenceId)`。目录类型和业务 ID 来自该用例。
+提交后由 `file.upload.maintenance` 每分钟执行归档与过期清理，也可由宿主通过 Scheduler 覆盖 cron。
+宿主启用 S3 时应同时装配 Scheduler binder。
+
+Bucket 保持私有，CORS 允许实际前端来源进行 PUT，并允许签名所需的请求头，包括 `Content-Type` 和 `If-None-Match`。
+建议配置仅覆盖 `<key-prefix>/temp/` 的 S3 Lifecycle，回收崩溃遗留的未完成分片。若启用版本控制，也配置临时前缀的非当前版本过期。
+
 ---
 
 <a id="architecture"></a>
@@ -114,10 +144,10 @@ sequenceDiagram
 `file_resource` 记录业务 ID 与 DFS storage ID、所有者、文件名、大小、类型、provider、状态和时间戳，不含 `tenant_id` 行列；
 `file_resource_reference` 记录业务引用，唯一键避免同一关联重复。引用增加与删除申请都先锁定文件行，再检查状态或引用计数，从而阻止“删除检查后又加引用”的竞态。
 
-上传先完成 DFS 写入，再写 PostgreSQL；PostgreSQL 失败时尝试补偿删除 DFS 对象。如果补偿删除也失败，原异常附带清理异常，需按
-DFS 运维手段清理孤儿对象。删除先在数据库事务内由 `ACTIVE` 变为 `PENDING_DELETE`，提交后清理 DFS，再置 `DELETED`
-。清理失败保留待处理状态，`cleanupPending` 可重试。若 DFS 对象已不存在，binder 的幂等删除仍可完成状态收敛。跨 PostgreSQL 与
-DFS 不承诺原子事务。
+上传先完成 DFS 写入，再保存元数据。元数据写入失败或所属事务回滚时，File 尝试补偿删除 DFS 对象。
+事务内请求清理时，File 在提交后从事务外读取已提交的记录，再删除 DFS 对象并置为 `DELETED`。
+清理失败保留 `PENDING_DELETE`，可通过 `cleanupPending` 重试。批量清理在业务事务外运行，只处理已提交的删除意图。
+若上传补偿失败，按日志中的 DFS 对象 ID 核查并清理孤儿对象。
 
 ### 安全与部署
 
@@ -159,9 +189,7 @@ web → app → domain
 Facade 是 client 的业务契约，应用服务直接实现；Controller 和跨模块消费者依赖 Facade。domain 保留业务状态、规则与
 Gateway，表示层字段转换交给 Spring 管理的 MapStruct。共享配置固定 Spring 模式、构造器注入和目标字段严格校验。
 
-仓储依赖 database 的固定 UUID、审计时间、逻辑删除规则，由 database processor 自动生成带 @Mapper 的 XxxDOMapper（继承
-BaseMapper），并通过模块生成的 Tables 表达查询。字典删除与文件引用解绑明确使用物理删除；文件状态、通知归档和任务生命周期是业务状态，独立于
-BaseDO 的 deleted。
+仓储显式维护 ID 和审计时间。业务表按部署 schema 隔离。需要软删除的表由业务 SQL 维护状态和读取条件。
 
 所有数据对象的诊断文本使用 commons-json；诊断序列化与真实 API JSON 分离，避免因 HTTP 脱敏设置改变日志中的凭证披露规则。
 
@@ -184,13 +212,38 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 
 ### 分页契约
 
-纯分页输入使用 `io.github.loadup.commons.dto.PageQuery`。HTTP 字段为 `page` 与 `size`，缺失或为 null 时分别取 1 与 20。显式非法值会被拒绝，每页上限为 100。业务查询保留自身筛选字段及平面分页字段，通过 `PageQuery.normalized` 复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
+纯分页输入使用 `io.github.loadup.commons.dto.PageQuery`。HTTP 字段为 `page` 与 `size`，缺失或为 null 时分别取 1 与
+20。显式非法值会被拒绝，每页上限为 100。业务查询保留自身筛选字段及平面分页字段，通过 `PageQuery.normalized`
+复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
 
-领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和 `PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回 `PageResponse`。
+领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和
+`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回
+`PageResponse`。
 
-分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、`DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL 和载荷字段保持原有契约。
+分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
+`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
+`DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
+和载荷字段保持原有契约。
 
 ### 迁移顺序
 
 BaseDO 补字段脚本版本为 V20261010000101，排在 V20261002000003 建表之后。旧 12 位版本号会导致空库先 ALTER
 未建表，现已修正。已执行旧版迁移的消费工程需核对 Flyway 历史后再升级，框架不自动重写迁移记录。
+
+### 直传会话
+
+`file_upload` 持久化所有者、文件长度、S3 分片 ID、有效期和状态。对外上传授权只包含一次 PUT 所需的预签名 URL 与请求头。
+签名、完成与归档均通过会话锁核对所有者和状态。前端只能写 `temp/`，业务目录只由后台复制写入。
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN
+    OPEN --> READY: S3 对象大小与分片校验通过
+    READY --> QUEUED: 独立文件确认或业务事务提交
+    QUEUED --> ARCHIVED: S3 复制成功且文件记录提交
+```
+
+处理器每次锁定一条已提交的会话，S3 侧复制使用确定性目的键。复制后数据库事务失败时，重试复用已复制的对象并补齐元数据。
+独立文件的归档目标由 File 模块固定，会话的业务引用字段为空。业务附件沿用调用方事务登记的目标，处理器归档时同时写入文件引用。
+`QUEUED` 记录保留临时源供归档重试。其他会话在到期加一小时后清理，未完成的多段上传先 abort。
+已归档会话保留业务关联，用于状态查询和幂等重放。

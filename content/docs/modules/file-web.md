@@ -13,7 +13,8 @@ Maven 依赖时不装配 HTTP 接口。
 
 | 方法 | 路径                      | 用途                                                |
 |------|---------------------------|-----------------------------------------------------|
-| POST | `/api/files`              | multipart 字段 `file` 上传；所有者取登录用户 ID     |
+| GET  | `/api/files/upload-mode`  | 查询当前部署是否支持 S3 直传，响应包含 `direct`    |
+| POST | `/api/files`              | 本地或数据库 binder 的 multipart 上传              |
 | POST | `/api/files/list`         | JSON 分页列出自己的文件；超级管理员可指定 `ownerId` |
 | POST | `/api/files/detail`       | JSON `{ "id": "..." }` 查询元数据                   |
 | GET  | `/api/files/{id}/content` | 下载二进制附件                                      |
@@ -25,6 +26,8 @@ JSON 接口沿用 WebMVC 统一 `{result, data}` 响应；文件内容保持二�
 `ROLE_SUPER_ADMIN`。上传文件名不得含路径分隔符或控制换行。业务引用通过可信业务代码调用 `FileResourceService.attach/detach`
 ，Web 不提供任意关联写入入口。
 
+S3 模式使用 [直传与归档接口](../file/#s3-直传与提交归档)。独立文件在上传完成后通过 `POST /api/files/uploads/{token}/archive` 确认归档。
+
 设计与依赖边界见 [ARCHITECTURE.md](./#architecture)。
 
 ---
@@ -35,7 +38,7 @@ JSON 接口沿用 WebMVC 统一 `{result, data}` 响应；文件内容保持二�
 `FileResourceController` 是 `FileResourceService` 的可选 MVC 适配。自动配置在核心服务存在时才创建 Controller；JSON 响应复用全局
 WebMVC envelope 和 SpringDoc，二进制下载使用 `StreamingResponseBody`，不进入 JSON 包装。
 
-所有入口要求已认证，主体必须是资源服务器提供的 `LoadUpUser`，其 `userId` 作为文件所有者和访问主体。租户来自 `TenantUtil`
+所有入口要求已认证，主体必须是资源服务器提供的 `LoadUpUser`，其 `userId` 作为文件所有者和访问主体。部署 code 由入口过滤器校验
 ，不从请求参数读取。超级管理员身份由 `ROLE_SUPER_ADMIN` authority 决定。
 
 下载先检查元数据权限，流开始后再由服务检查一次权限并打开 DFS stream，响应完成时关闭 stream。删除入口调用事务化标记方法，返回后执行存储清理，保证
