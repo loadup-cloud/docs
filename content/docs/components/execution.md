@@ -9,7 +9,8 @@ title: "调度与执行组件接入"
 | 组件 | 适用场景 | 接入要点 |
 | --- | --- | --- |
 | [任务调度](../scheduler/) | 按 Cron 唤醒已注册的扫描器 | 选择 Local 或 PowerJob binder，配置任务名、Cron 和时区。 |
-| [执行流水线](../pipeline/) | 组合有顺序的处理步骤 | 按流水线契约定义步骤、输入和上下文。 |
+
+一次同步调用内的类型化步骤组装见 [Common Context](../../commons/loadup-commons-context/#pipeline-类型化步骤)。
 
 [分类架构](./#architecture) · [全部组件](../)
 
@@ -20,13 +21,12 @@ title: "调度与执行组件接入"
 
 ### 职责与依赖
 
-Scheduler 负责触发，扫描器负责发现待处理记录。持久化任务的领取、租约和重试由业务队列或 Task 组件决定。Pipeline 在一次调用内组织处理步骤，触发来源由调用方决定。
+Scheduler 负责触发，扫描器负责发现待处理记录。持久化任务的领取、租约和重试由业务队列或 Task 组件决定。
 
 宿主直接依赖所需的组件工件。目录对应 Maven reactor 的聚合层，运行时依赖由各组件 POM 声明。
 
 ### 组件设计
 
 - [任务调度](../scheduler/#architecture)
-- [执行流水线](../pipeline/#architecture)
 
 [接入说明](./)

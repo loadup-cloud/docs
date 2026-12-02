@@ -58,6 +58,7 @@ scope。
 | 普通 Executor            | `wrap` / `wrapCallable` 在包装时捕获                        |
 | Spring 异步              | Observability 的 TaskDecorator 与标准 Micrometer 装饰器组合 |
 | Service 生命周期         | 可选 `ServiceTemplate.execute/run`，支持 init/clean         |
+| 类型化步骤               | `Pipeline<I, O>` 和 `Step<I, O>` 在一次同步调用内组合步骤     |
 | Trace、登录身份          | 由 Micrometer 与 Spring Security 管理                       |
 | 跨进程、持久任务、响应式 | 显式传递，不自动处理                                        |
 
@@ -111,6 +112,30 @@ var result = ServiceTemplate.execute(context, lifecycle, () -> executeBusiness()
 - 每次调用需要独立的资源状态，或使用无状态、线程安全的 lifecycle；不要在 Spring 单例中共享每次调用的可变字段。
 - 事务、鉴权、限流、重试、指标使用 Spring/Micrometer 等已有机制。clean 负责释放资源，不承担事务提交或可靠消息发送；返回值的流式消费发生在模板结束之后时，资源生命周期应交给流本身。
 
+## Pipeline 类型化步骤
+
+两个命名方法就能清楚表达的用例可以直接调用。需要组合可复用的异构步骤时，用 `Step.then` 串接输出和输入类型，
+再把整段步骤交给 `Pipeline.from`。
+
+```java
+Step<Command, Prepared> prepare = Step.of(service::prepare);
+Step<Prepared, Result> write = Step.of(service::write);
+var flow = Pipeline.from(prepare.then(write));
+Result result = flow.run(context, command);
+```
+
+`run(input)` 沿用当前绑定，`run(context, input)` 在步骤、清理和异常映射期间绑定传入上下文，退出后恢复外层绑定。
+`Step.choose` 只执行命中的分支。提前完成整条调用时，将要跳过的步骤放入另一分支。
+
+`onFinally` 为每次运行登记清理，步骤通过 `scope.defer` 登记已取得的资源。清理逆序执行，失败附在主异常上。
+仅普通清理异常发生时，Pipeline 记录日志并返回业务结果，`ServiceTemplate` 则传播该异常。
+`recover` 在清理之后按最近的异常父类处理运行时异常。使用 Spring 的应用可以显式包裹需要事务的步骤。
+
+```java
+Step<Prepared, Result> transactionalWrite =
+        (prepared, scope) -> transactions.execute(status -> write.apply(prepared, scope));
+```
+
 ## Servlet 请求与租户
 
 WebMVC 在入口绑定空上下文或请求属性 `ExecutionContext.class.getName()` 中的显式上下文。REQUEST/ASYNC/ERROR
@@ -122,7 +147,8 @@ FilterChain，使重新分派能恢复元数据。请求属性是进程内部对
 
 设计边界见 [ARCHITECTURE.md](./#architecture)。
 
-部署 code 由 runtime 的 `DeploymentIdentity` 统一装配；入口层只校验请求头，不再派生 tenant ExecutionContext，数据库和后台任务也不读取该值选择连接解析 schema。
+部署 code 由 runtime 的 `DeploymentIdentity` 统一装配；入口层只校验请求头，不再派生 tenant
+ExecutionContext，数据库和后台任务也不读取该值选择连接解析 schema。
 
 ---
 
@@ -149,8 +175,8 @@ preview/结构化并发依赖。类型化键避免调用方自行强转；不可
 - `ExecutionContext`：Map.copyOf 固定绑定，with 复制并派生新对象；不暴露内部 Map，toString 仅包含数量。值必须遵循不可变契约，容器不保证深不可变。
 - `ContextHolder`：私有单一 ScopedValue<ExecutionContext>，通过 run/call 管理动态作用域；没有可变 frame、清理 API 或手动
   close。
-- `ServiceTemplate`：可选生命周期包装；使用 try-with-resources 保留异常及 suppressed，init/clean 在绑定作用域内执行。普通
-  Service 无需继承或全量套模板。
+- `ServiceTemplate`：可选生命周期包装，init/clean 在绑定作用域内执行。
+- `Pipeline` 与 `Step`：类型化步骤组装。业务状态沿步骤输入和输出传递，请求元数据由上下文提供。
 
 同一虚拟线程挂起/恢复不会丢失绑定；并发任务共享不可变元数据，不共享可变容器。没有每次执行深拷贝值对象，也没有基于
 ThreadLocal 缓存昂贵资源。
@@ -176,10 +202,17 @@ ERROR 分派沿用当前作用域，独立 ASYNC/ERROR 分派从属性重新绑�
 按应用入口和实际资源需求使用，不批量改写所有 Service。模板不创建事务、鉴权链、日志/指标、重试或持久任务引擎；Spring
 代理边界与已有能力不变。调用内资源应局部持有，不保存在单例 lifecycle 可变字段中。
 
+### Pipeline 生命周期
+
+`Pipeline` 与 `ServiceTemplate` 共享每次调用的清理机制。流程清理先登记，取得资源后再登记对应清理，执行时逆序释放并保留主异常。
+Pipeline 执行完成后的普通清理异常记录日志，单独发生的 `Error` 在余下清理完成后向外抛出。业务异常映射在清理之后执行。
+传入显式上下文时，执行、清理和映射共用该绑定。Spring 事务由业务选择范围和传播策略。采用 `REQUIRED` 加入外层事务时，真正的提交仍发生在外层。
+
 ### 验证与后续
 
 已编写用例覆盖不可变派生、类型读取、嵌套异常恢复、普通线程池复用、空上下文覆盖、虚拟线程隔离和显式传播；覆盖模板生命周期、初始化失败、主异常保留及
 clean suppressed。Servlet 重新分派与 Boot/Micrometer 装饰器组合有对应测试。构建/测试结果按统一验证记录
 由集成方在真实入口、持久任务与目标性能场景中验证。
 
-部署 code 由 runtime 的 `DeploymentIdentity` 统一装配；入口层只校验请求头，不再派生 tenant ExecutionContext，数据库和后台任务也不读取该值选择连接解析 schema。
+部署 code 由 runtime 的 `DeploymentIdentity` 统一装配；入口层只校验请求头，不再派生 tenant
+ExecutionContext，数据库和后台任务也不读取该值选择连接解析 schema。
