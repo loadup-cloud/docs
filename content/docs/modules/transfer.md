@@ -15,7 +15,7 @@ title: "Import / Export Tasks"
 <dependency><groupId>io.github.loadup-cloud</groupId><artifactId>loadup-components-dfs-binder-local</artifactId></dependency>
 ```
 
-模块依赖 `loadup-modules-file-core`、Scheduler API 和 PostgreSQL `DataSource`；Flyway 执行
+模块编译依赖 `loadup-modules-file-client` 和 Scheduler API。宿主装配 `FileResourceFacade`，默认实现由 `loadup-modules-file-core` 提供。使用和 File 相同的 `DataSource`，Flyway 执行
 `V20261003000002__create_transfer_task.sql`。导入源文件应先由文件资源模块上传。`loadup.modules.transfer.enabled: false`
 可关闭自动装配；HTTP 端点由 `loadup-modules-transfer-web` 单独提供。多节点部署须配置共享 DFS binder，并选择一个 Scheduler
 binder；本地 @Scheduled 不需要独立 Server。
@@ -35,6 +35,10 @@ binder；本地 @Scheduled 不需要独立 Server。
 `TransferTaskService.submit(ownerId, kind, handlerKey, sourceFileId, options)` 创建任务并排队。`get` 与 `list`
 按租户和所有者查询；`retry` 可重发 `QUEUED` 或重试 `FAILED` 任务。结果的 `resultFileId`
 可交给文件资源模块下载。导入源文件在处理期间被任务引用，完成或失败后释放。未知处理器、无权访问的源文件及超限文件会被拒绝。
+
+启用 S3 直传后，导入也可通过六参数 `submit` 提交 `sourceUploadToken`。新文件先上传到 `temp/`，任务提交时仅能指定
+`sourceFileId` 或 `sourceUploadToken` 之一。后者进入 `WAITING_SOURCE`，文件归档到 `resources/transfer-task/{taskId}/{token}`
+后才进入执行队列。File 自动归档时创建源文件引用。导出仍由服务端生成结果。
 
 默认输入限制 20 MiB、输出限制 100 MiB；分别配置 `loadup.modules.transfer.max-input-bytes`、
 `loadup.modules.transfer.max-output-bytes`。输出先写入工作节点的临时文件，随后上传 DFS；临时目录需有足够空间。结果文件的留存由业务应用管理。
@@ -93,9 +97,10 @@ loadup:
         cron: "0 * * * * *"
 ```
 
-PowerJob 部署使用 `binder-type: powerjob` 和相同的任务配置。任务由 PowerJob binder 同步。未配置扫描时，任务保持 QUEUED。
+PowerJob 部署使用 `binder-type: powerjob` 和相同的任务配置。任务由 PowerJob binder 同步。直传导入同时依赖 File 的
+`file.upload.maintenance`。未启用 File 归档或 Transfer 扫描时，直传任务可能停留在 `WAITING_SOURCE`。
 
-每次扫描最多 `loadup.modules.transfer.dispatch-batch-size`（默认 20，上限 100）项 QUEUED 任务。扫描器遍历处理，单项失败存为
+每批最多 `loadup.modules.transfer.dispatch-batch-size`（默认 20，上限 100）项。每次扫描先检查等待归档的一批，再执行已排队的一批。执行失败存为
 FAILED，扫描正常返回不代表所有业务任务成功。失败任务通过现有 retry API 重排；RUNNING 不自动重排。业务处理器以 taskId
 幂等；Worker 崩溃后的租约、对账和恢复仍是待办。
 
@@ -120,7 +125,9 @@ transfer.scan），只调用 service 的有界队列扫描。文件操作复用 
 
 ```mermaid
 stateDiagram-v2
-    [*] --> QUEUED: 提交并建立文件引用
+    [*] --> QUEUED: 提交已有文件导入或导出
+    [*] --> WAITING_SOURCE: 提交直传源文件
+    WAITING_SOURCE --> QUEUED: 确认源文件已归档
     QUEUED --> RUNNING: 扫描器条件领取
     RUNNING --> SUCCEEDED: 保存处理结果
     RUNNING --> FAILED: 执行失败并完成清理
@@ -128,14 +135,15 @@ stateDiagram-v2
     SUCCEEDED --> [*]
 ```
 
-提交在同一业务数据库事务内建立源文件引用并插入 QUEUED 记录；显式重试在事务内 CAS 重排队并保护输入引用。不调用远程调度
-API，消除“业务库已提交、远程任务未注册”的双写窗口。文件资源表与任务表必须使用同一事务 DataSource。
+已有文件导入在同一数据库事务内建立源文件引用并创建任务。直传导入在同一事务内登记 File 归档意图并插入 WAITING_SOURCE，
+文件归档时提交正式文件记录和引用。显式重试在事务内 CAS 重排队并保护输入引用。任务、文件和上传会话使用同一事务 DataSource。
+扫描器按上次检查时间轮转等待归档批次，已归档项通过条件更新进入 QUEUED。
 
 Scheduler 本地或 PowerJob binder 触发 transfer.scan，读取本部署有界候选 ID，使用
 QUEUED → RUNNING 条件更新抢占。RUNNING 不属于可领取条件，重复投递不会并发再次执行同一任务。扫描单个失败不阻断后续项，失败项保留
 FAILED 等待人工重试，业务失败由持久化状态供运维观测，扫描正常结束不保证每个业务项成功。
 
-输入输出依旧有界；业务处理器按 taskId 保证副作用幂等。文件字节存储与业务数据库不能原子提交，输出清理和源文件解引用沿用既有补偿；失败状态在清理后发布，避免人工重试与前一次清理竞争。
+输入输出依旧有界；业务处理器按 taskId 保证副作用幂等。源文件解引用和任务终态在同一短事务提交。文件字节传输在事务外执行，失败路径只在确认任务未发布结果后尝试清理本次上传的输出。
 
 Worker 崩溃后 RUNNING 任务仍需要租约/对账和显式恢复；未以放开 RUNNING 抢占换取自动重放。业务失败、PowerJob 扫描实例失败、管理
 Client 请求超时是不同状态，不做模糊翻译。

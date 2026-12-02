@@ -9,16 +9,18 @@ sidebar:
 引入 `loadup-modules-transfer-web` 后，在任务服务可用时注册 `/api/transfer-tasks/**`。所有端点需要登录；普通用户只能查询和重试自己的任务，管理员可用
 `ownerId` 查询指定用户的列表。设置 `Maven *-web dependency: false` 可关闭 HTTP 端点。
 
-| 方法 | 路径                          | 用途                                                 |
-|------|-------------------------------|------------------------------------------------------|
-| POST | `/api/transfer-tasks/imports` | 提交导入，传 `handlerKey`、`sourceFileId`、`options` |
-| POST | `/api/transfer-tasks/exports` | 提交导出，传 `handlerKey`、`options`                 |
-| POST | `/api/transfer-tasks/list`    | JSON 分页列表，可传 `ownerId`（管理员）              |
-| POST | `/api/transfer-tasks/detail`  | JSON `{ "id": "..." }` 查询状态与进度                |
-| POST | `/api/transfer-tasks/result`  | JSON `{ "id": "..." }` 获取结果文件 ID 和下载路径    |
-| POST | `/api/transfer-tasks/retry`   | JSON `{ "id": "..." }` 重发排队任务或重试失败任务    |
+| 方法 | 路径                          | 用途                                                            |
+|------|-------------------------------|-----------------------------------------------------------------|
+| GET  | `/api/transfer-tasks/import-settings` | 查询 S3 直传可用性 `directUpload` 和导入上限 `maxInputBytes` |
+| POST | `/api/transfer-tasks/imports` | 传 `handlerKey`、`options`，并在 `sourceFileId` 和 `sourceUploadToken` 中选择一个 |
+| POST | `/api/transfer-tasks/exports` | 提交导出，传 `handlerKey`、`options`                            |
+| POST | `/api/transfer-tasks/list`    | JSON 分页列表，可按 `kind`、`status` 筛选，管理员可传 `ownerId` |
+| POST | `/api/transfer-tasks/detail`  | JSON `{ "id": "..." }` 查询状态与进度                           |
+| POST | `/api/transfer-tasks/result`  | JSON `{ "id": "..." }` 获取结果文件 ID 和下载路径               |
+| POST | `/api/transfer-tasks/retry`   | JSON `{ "id": "..." }` 重发排队任务或重试失败任务               |
 
-导入前先通过 `/api/files` 上传源文件。结果下载继续使用 `/api/files/{resultFileId}/content`，遵循文件资源模块的权限和二进制响应。任务
+已有文件导入使用正式文件 ID。直传导入先完成 File 上传会话，再提交其 token。任务在归档期间显示 `WAITING_SOURCE`，归档后自动排队。
+结果下载继续使用 `/api/files/{resultFileId}/content`，遵循文件资源模块的权限和二进制响应。任务
 JSON 响应使用全局 `{result, data}` 包装；任务失败详情不暴露处理器异常栈。
 
 设计见 [ARCHITECTURE.md](./#architecture)。
@@ -31,7 +33,7 @@ JSON 响应使用全局 `{result, data}` 包装；任务失败详情不暴露处
 `TransferTaskController` 是 `TransferTaskService` 的可选 MVC 入口。自动配置仅在任务服务与文件资源可用时创建
 Controller。业务处理器由应用注册，不在 Web 模块内解析格式或访问数据库。
 
-租户来自 `TenantUtil`，所有者来自已验证的 `LoadUpUser.userId`
+部署由固定配置与入口 Header 校验确定，所有者来自已验证的 `LoadUpUser.userId`
 。提交时不接受调用方指定所有者；查询和重试在服务层再次校验任务所有权。管理员查询列表可选指定用户，但结果文件下载仍由文件资源模块授权。
 
 Web 层返回任务状态与文件 ID，不直接串流输出。浏览器按任务 ID 轮询状态，成功后再调用结果和文件下载接口，避免长连接承载导入导出工作。
