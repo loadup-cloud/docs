@@ -10,7 +10,10 @@ aliases:
 ---
 
 Payment 基础设施通过统一 SPI 调用支付宝和微信 binder。Payment 持有业务状态、商户路由、持久化和资金证据。
-binder 持有厂商协议和凭证。调用方通过 `payment-client` 使用 Payment 的业务接口，共享类型位于 `loadup-pay-contracts-payment`。
+binder 持有厂商协议和凭证。跨服务调用通过 `payment-client` 接入，共享支付值类型见
+[Pay 支付契约](https://github.com/loadup-cloud/loadup-pay/tree/main/loadup-pay-contracts/loadup-pay-contracts-payment)。
+内部请求、观察与动作快照见
+[Payment 执行模型](https://github.com/loadup-cloud/loadup-pay/tree/main/loadup-pay-payment/loadup-pay-payment-execution)。
 
 ## 包与能力
 
@@ -21,7 +24,6 @@ binder 持有厂商协议和凭证。调用方通过 `payment-client` 使用 Pay
 | `alipay` | 支付宝协议、验签、凭证及支付/退款/通知适配 | 服务商 H5 未支持；账单下载、解析与统一来源未完成 |
 | `wechat` | 微信协议、验签、凭证及支付/退款/通知适配 | 付款码撤销补偿未完成；账单来源和 Payment 接线待验收 |
 
-Acquire 等调用方通过 `payment-client` 中的业务接口调用 Payment，并按需使用 `loadup-pay-contracts-payment`。
 Payment 基础设施依赖内部渠道 JAR，bootstrap 由此加载公共逻辑和两个渠道的自动配置。
 
 ```xml
@@ -57,7 +59,7 @@ Provider 必须验证厂商响应，并保持原身份与金额。未注册或�
 - 并发恢复预算（由 Payment 配置）按渠道、按 JVM 生效，不是集群配额或请求速率限制。
 - 源码接入或单元测试源码不等于真实渠道及资金链路验收通过。真实渠道调用、签名回调、资金状态收敛和账单来源需分别验收。
 
-各 binder 的具体操作能力见对应 README；架构边界见[架构文档](./#architecture)。
+各 binder 的具体操作能力与实现边界见[设计与实现](#architecture)。
 
 <a id="architecture"></a>
 
