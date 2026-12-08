@@ -15,8 +15,7 @@ Web 模块提供。Pay 接入方式与后续验收见 [架构设计](./#architec
 | `loadup-modules-form-core`   | PostgreSQL 持久化，自动装配 `FormCatalog` 和 `FormRuntime` |
 | `loadup-modules-form-web`    | Spring MVC 接口，使用 LoadUp 方法授权和结果信封            |
 
-宿主提供单一或主数据源及其事务管理器。为 Flyway 增加 `classpath:db/migration/modules/{vendor}/form`，使用宿主选择的 PostgreSQL
-schema。`loadup.modules.form.enabled=false` 可关闭用例自动装配。Web 需要 LoadUp 方法授权启用。
+宿主提供单一或主数据源及其事务管理器。为 Flyway 增加 `classpath:db/migration/modules/{vendor}/form`。主键通过 `IdGenerator` 生成。默认 `BusinessIdGenerator` 使用宿主在同一 schema 内安装的号段表。`loadup.modules.form.enabled=false` 可关闭用例自动装配。Web 需要 LoadUp 方法授权启用。
 
 ## 前后端字段约定
 
@@ -85,6 +84,11 @@ Pay 生成模板、合约绑定和对应管理页面属于后续接入。
 - 客户端契约的[接入](../form-client/)与[设计](../form-client/#architecture)。
 - 业务实现的[接入](../form-core/)与[设计](../form-core/#architecture)。
 - Web 适配的[接入](../form-web/)与[设计](../form-web/#architecture)。
+
+## 提交附件
+
+提交草稿时可在 `uploadTokens` 中传入最多 20 个已完成的 File 直传 token。提交事务同时登记附件归档，
+返回的 `attachmentIds` 等于这些 token，可通过 File 查询归档状态。用相同幂等键重试时提交相同的附件集合。
 
 ---
 
@@ -214,7 +218,7 @@ Key 取值的依据，商业快照是支付执行的依据。二者通过不可�
    ，来源为“签约填写”。同处读取 `SETTLEMENT_DAYS` 得到整数 1，来源为“销售方案 V3 锁定”。V4 改默认值或改标签后，原修订结果仍相同。
 
 样例只展示与填写有关的两个字段。现有 Pay
-要求修订中恰好有一个符合条件的收单条目，且对订单、支付、费用、退款、通知、额度和渠道规则有完整校验。接入验收应使用具有完整条款的收单产品，在此基础上替换样例字段的录入来源。新增的单选支付方式表达条目选定方式；已有渠道、模式和可用方式集合继续按原领域规则编译。[Product Center 架构](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/ARCHITECTURE.md)
+要求修订中恰好有一个符合条件的收单条目，且对订单、支付、费用、退款、通知、额度和渠道规则有完整校验。接入验收应使用具有完整条款的收单产品，在此基础上替换样例字段的录入来源。新增的单选支付方式表达条目选定方式；已有渠道、模式和可用方式集合继续按原领域规则编译。[Product Center 架构](../../pay/productcenter/#architecture)
 
 ### 8. 实施阶段与验收标准
 

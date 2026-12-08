@@ -28,7 +28,9 @@ Modules BOM 已导入配套的 `loadup-framework-bom`，可同时管理直接使
 
 ## 查看 OpenAPI
 
-宿主引入 `io.github.loadup-cloud:loadup-components-springdoc` 生成已装配 Controller 的文档。交互页面为 `/scalar`，OpenAPI JSON 位于 `/v3/api-docs`。如果自定义 `springdoc.packages-to-scan`，纳入 `io.github.loadup.modules` 或所需 Controller 的包。详见 [SpringDoc 接入](../components/springdoc/)。
+宿主引入 `io.github.loadup-cloud:loadup-components-springdoc` 生成已装配 Controller 的文档。交互页面为 `/scalar`，OpenAPI
+JSON 位于 `/v3/api-docs`。如果自定义 `springdoc.packages-to-scan`，纳入 `io.github.loadup.modules` 或所需 Controller
+的包。详见 [SpringDoc 接入](../components/springdoc/)。
 
 ## 构建与格式检查
 
@@ -47,6 +49,18 @@ Spotless 格式检查和修复独立于 Maven 构建生命周期，可在脚本�
 运行 `./spotless.sh install` 安装 pre-commit hook。提交时，hook 会格式化已暂存的 Java 文件和 POM，并重新暂存格式化结果。
 同一文件有未暂存改动时，hook 会中止提交，请先处理这些改动再重试。
 使用 `git commit -- <文件>` 时，若 hook 修改了格式，按提示重试提交。
+
+## GitHub Actions
+
+[Modules CI](https://github.com/loadup-cloud/loadup-modules/blob/main/.github/workflows/ci.yml) 在 PR、`main`、`develop`、`dev` 的推送和手动运行时触发。工作流使用 JDK 25、
+Maven Daemon 和 Docker，执行单元测试与 Testcontainers 集成测试并打包。JaCoCo 在 CI 中关闭。
+运行详情可下载测试报告。
+
+向 `main`、`develop` 或 `dev` 推送且验证通过后，发布作业将业务 JAR、BOM 和 POM 上传到
+`loadup-cloud/loadup-packages`。在这些分支手动运行时，可勾选 `publish-packages` 发布。
+验证和发布均复用组织级 `OSSRH_USERNAME` 和 `OSSRH_TOKEN`。验证在组织凭证不可用时使用工作流的只读令牌。
+
+[Maven 依赖提交](https://github.com/loadup-cloud/loadup-modules/blob/main/.github/workflows/dependency-submission.yml) 在 `main` 的 POM 或依赖提交配置变更时运行，也可手动触发。它复用 Java 25 和组织级 Maven Packages 凭据，将解析到的依赖版本提交到 GitHub 依赖图。
 
 ## 发布
 
@@ -122,16 +136,14 @@ loadup:
 
 ## Database 编译期处理器
 
-编译期配置由 database processor 内置维护，模块无需同步配置；处理器版本由 framework BOM 管理。详见
-[framework database processor 文档](../components/database-processor/)。
+持久化入口使用 Spring Data JDBC 或业务 SQL。MapStruct 处理器版本通过 Framework BOM 管理。
 
 ---
 
 <a id="architecture"></a>
 ## 设计与实现
 
-2026-11-15 的[阶段 0 基线](https://github.com/loadup-cloud/loadup-pay/blob/main/design/PHASE0_BASELINE.md)
-与[完整声明依赖清单](https://github.com/loadup-cloud/loadup-pay/blob/main/design/PHASE0_DEPENDENCIES.md)区分当前实现和目标规范。阶段 1C 已移除 UPMS app 对
+当前实现与目标规范按各模块 POM 的实际声明区分。阶段 1C 已移除 UPMS app 对
 infrastructure 的生产依赖及扫描，由独立 UpmsPersistenceAutoConfiguration 注册默认 Gateway；五个小型 core 的 app 自动配置通过
 PersistenceAutoConfiguration 显式约束装配顺序。后者是同 JAR 装配例外，不能写成所有 app 已完全不引用基础设施；UPMS
 切片源码和回归源码已同步，构建和测试未运行。其他 core 的装配规则不随之变更。
@@ -149,7 +161,8 @@ loadup-modules/
     loadup-modules-{business}-web
 ```
 
-Gotone 管理服务编码、系统账号和异步投递，站内信副本及收件状态由 Inbox 保存。[两者的事务与幂等边界](inbox/#architecture)。
+Gotone 管理服务编码、系统账号和异步投递，站内信副本及收件状态由 Inbox
+保存。[两者的事务与幂等边界](inbox/#architecture)。
 
 UPMS 因独立 authserver 集成保留完整分层：
 
@@ -182,14 +195,15 @@ authserver 适配。
 
 ### 装配与配置
 
-业务模块的默认 MyBatis-Flex / Spring JDBC Gateway 与 Flyway 脚本归 core 的 `infrastructure` 包；持久化自动配置创建端口适配。
+业务模块的默认 Spring Data JDBC / Spring JDBC Gateway 与 Flyway 脚本归 core 的 `infrastructure` 包；持久化自动配置创建端口适配。
 app 在其之后按 Gateway 和所需组件条件创建用例服务。消费者可替换 Gateway Bean。
 
-配置为 `loadup.modules.<business>.*`。Web 一般按 `*-web` 依赖装配，Gotone 和 Inbox 另有各自的 Web 开关。全局安全协议由 `loadup.security.*` 管理。Enabled 开关控制 Bean，Flyway 的扫描范围由宿主迁移位置独立配置。
+配置为 `loadup.modules.<business>.*`。Web 一般按 `*-web` 依赖装配，Gotone 和 Inbox 另有各自的 Web 开关。全局安全协议由
+`loadup.security.*` 管理。Enabled 开关控制 Bean，Flyway 的扫描范围由宿主迁移位置独立配置。
 
 ### 跨业务边界
 
-Transfer core 显式复用 File core 的权限、业务引用和 DFS 生命周期。UPMS web 通过 AuditFacade 记录敏感查询审计，但当前 Maven
+Transfer core 通过 `file-client` 复用 File 模块的权限、业务引用和存储生命周期，由宿主装配 `FileResourceFacade`。UPMS web 通过 AuditFacade 记录敏感查询审计，但当前 Maven
 可选依赖是 audit-core，且自动配置引用 AuditAutoConfiguration；不能将实际装配依赖写成只有 audit-client。
 商户事实归 Pay 的 merchantcenter，产品目录与合约事实归 Pay 的 productcenter，框架不再提供 merchant/contract 业务模块。
 
@@ -211,6 +225,4 @@ BOM 为独立无父 POM 模型，避免“父 POM 导入 BOM、BOM 又继承父 
 
 ### Database 编译期处理器
 
-编译期配置由 database processor 内置维护，模块无需同步配置；处理器路径不单独声明版本，统一通过 Modules BOM → Framework BOM
-解析。详见
-[framework database processor 文档](../components/database-processor/)。
+持久化入口使用 Spring Data JDBC 或业务 SQL。MapStruct 处理器版本通过 Framework BOM 管理。

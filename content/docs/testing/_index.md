@@ -126,7 +126,7 @@ class UserServiceIT {
 }
 ```
 
-同一方法多组输入可使用 JUnit 参数源，`FixtureSession` 放在数据参数之后。
+同一方法多组输入可使用 JUnit 参数源，`FixtureSession` 放在数据参数之后。完整类与 imports 可参照 [用户夹具](https://github.com/loadup-cloud/loadup-testify/blob/main/src/test/java/io/github/loadup/testify/test/service/UserFixture.java) 和 [用户集成测试](https://github.com/loadup-cloud/loadup-testify/blob/main/src/test/java/io/github/loadup/testify/test/service/UserServiceIT.java)。
 
 ## 4. 复合键、父子表与数据库断言
 
@@ -167,7 +167,7 @@ db.eventually(Duration.ofSeconds(3)).expect(row, "status", "PROCESSED");
 | `expectJson` | 接受 JSON 文本、Map、List 或 JsonNode，比较完整结构。对象键顺序无关，数组顺序参与比较。 |
 | `eventually` | 为通过该入口登记的每条期望配置轮询上限。缺行或值不符会重读，SQL 错误或多行命中立即失败。 |
 
-已有代码负责数据准备和清理时，可在业务读取快照内调用 `db.assertNow().expect(row, "state", "SUCCEEDED")`。它使用当前事务执行单次只读查询，键无需登记，也不会加入测试结束时的清理范围。
+已有代码负责数据准备和清理时，可对业务生成的行使用即时只读断言。例如在 Pay 的读取快照中调用 `db.assertNow().expect(row, "state", "SUCCEEDED")`。该调用只查询一次，使用当前事务，键无需登记。它既不预清理，也不把行加入测试结束时的删除范围。
 
 异步任务若仍会写入本例数据，测试应在最终清理前等待任务完成。测试方法失败时直接进入收尾，Testify 仍会清理已登记的键。
 
@@ -187,10 +187,18 @@ mvnd -B -ntp -T 1 clean verify -Dit.test=FixtureEntryPointsIT,MockMvcFixtureIT
 
 业务模块沿用自己的 Surefire 或 Failsafe 配置。断言失败会显示表、键、列及期望和实际值。轮询超时保留最后一次差异。若测试同时发生清理异常，JUnit 会将其附加到首个失败。
 
+## 源码导航
+
+同一个 Starter JAR 提供夹具契约和 Spring/JUnit 运行支持。示例服务、容器及测试资源都位于测试源集。
+
+- [总体架构与流程图](./#architecture)
+- [夹具接口](https://github.com/loadup-cloud/loadup-testify/tree/main/src/main/java/io/github/loadup/testify/fixture)
+- [父子表事务与异步断言测试](https://github.com/loadup-cloud/loadup-testify/blob/main/src/test/java/io/github/loadup/testify/test/service/FixtureRelationsIT.java)
+
 ---
 
 <a id="architecture"></a>
-## 架构与执行流程
+## 设计与实现
 
 Testify 以 JUnit 测试调用为数据隔离单位。业务夹具描述数据，JUnit 扩展建立用例会话，JDBC 执行器掌握准备事务和清理。测试方法直接调用被测业务。Spring Boot 提供应用上下文，容器与数据库结构由消费工程配置。
 
@@ -305,7 +313,7 @@ flowchart TD
 
 数据库期望按登记顺序执行，每次查询按完整键定位单行。缺行与字段不符可以轮询，多行命中或 SQL 错误立即失败。轮询使用单调时钟限定各条断言的等待时间，单次 JDBC 请求时限由数据源控制。数字、时间和 JSON 比较策略在 Starter 内部。数据库断言失败同样会进入清理。
 
-即时断言与延迟断言共享字段比较和唯一行校验。即时断言使用当前线程绑定的 JDBC 连接，数据准备与清理由调用方负责。
+需要在业务读取快照内检验中间状态时，`assertNow()` 直接使用当前线程绑定的 JDBC 连接做单次查询。即时断言与延迟断言共享字段比较和唯一行校验。即时断言无需登记生命周期归属，由调用方负责数据准备与清理。
 
 ### 验证入口
 
@@ -316,4 +324,4 @@ flowchart TD
 - UPMS 消费试点在 PostgreSQL 18 上验证创建和查询部门下用户。
 - Pay 消费试点在 PostgreSQL 18 上验证 Payment、Acquire 和 Realtime 的按键即时断言。
 
-接入和运行命令见 [接入手册](./)。
+接入和运行命令见 [README](./)。

@@ -11,8 +11,8 @@ title: "LoadUp Approval"
 
 - 同进程业务依赖 `loadup-modules-approval-client`，宿主安装 `loadup-modules-approval-core`。HTTP 宿主安装
   `loadup-modules-approval-web` 并启用资源服务器认证。模块使用宿主的 DataSource、事务管理器和可靠任务组件。
-- 在宿主 Flyway 路径中加入 `classpath:db/migration/modules/{vendor}/approval`。可靠任务表由宿主安装。LoadUp Boot
-  已加入审批依赖和迁移路径。审批迁移为独立的新增表，应用回退时可保留这些数据。
+- 在宿主 Flyway 路径中加入 `classpath:db/migration/modules/{vendor}/approval`。可靠任务表和默认 `BusinessIdGenerator` 使用的号段表由宿主安装。LoadUp Boot
+  已加入审批依赖和迁移路径。
 - 在 UPMS 为每个业务应用设置独立编码，例如 `asset`。授权后重新登录以刷新身份令牌，从 Admin
   的“审批管理”打开应用并建立首个流程。模板步骤、角色、部门和具体人选均在页面或管理 API 中维护。
 - 独立宿主可提供 `ApprovalDirectory` Bean。适配器负责按接入应用限定可见身份和实时有效性。随模块提供的 UPMS
@@ -94,6 +94,8 @@ BPM 引擎。
 模块按 `client / core / web` 交付。内部身份可接 UPMS，外部身份须映射到受信身份域。角色、部门、用户和默认审批人由管理员在线维护。Java
 或部署配置仅负责业务标识、身份适配和结果接收方式等技术接入。模块分层遵循[业务模块架构](../#architecture)。
 
+`ApprovalService` 和 `ApprovalDefinitions` 负责用例、权限与事务。持久化操作由 `ApprovalStore` 提供，步骤推进、模板发布和操作流水的 SQL 集中在 Store。
+
 ### 2. 模板、实例与业务版本
 
 | 对象     | 标识与生命周期                                                   | 使用规则                                                                                                     |
@@ -161,6 +163,8 @@ Pay 保存。
    去重，对主体、流程、预期版本、业务引用和人选计算请求摘要。同键同内容且身份有权则返回原实例；同键不同内容返回冲突。不同键对同一业务版本并发提交由活动实例唯一约束裁决。驳回或撤回后重新送审使用新键，新实例可追溯到同一业务引用。
 2. **办理、换人、撤回。** 锁定实例，在可信身份下检查命令是否已成功执行。相同操作者以相同键和内容重试，返回流水中记录的原结果；新命令必须匹配
    `revision`。在同一短事务内复核步骤、指派和权限，更新步骤与实例、递增版本、追加流水。换人和办理并发时，后到的一方刷新详情。审批人与接入服务身份均不得代填他人的决定。
+   默认 UPMS 适配器按角色分页读取共享待办候选人，再按用户、部门和账号状态校验。
+   可行性检查按步骤保留足以判断不同办理人约束的候选数，避免持流程锁期间扫描全部用户。
 3. **投递。** 终态事务同时登记框架可靠任务，提交后再调用消费者。事件使用稳定 `eventId` 并携带
    `schemaVersion, instanceId, appCode, flowKey, definitionVersion, business, outcome, finishedAt`
    。结果接收通道在接入登记时绑定，远程通知须验证服务身份；每次重试使用相同事件标识。复用[框架可靠任务](../../components/task/)。
@@ -248,7 +252,7 @@ ID 或自报的 `appCode` 均不能授予调用权限。
 
 本例将“合约发布”落实为商户合约正式签约。当前 productcenter 分别提供目录发布、商户签约和初始额度发布。签约预览与正式签约各自读取资料和组装快照，快照摘要包含合约
 ID。Pay 应在送审时确定正式合约
-ID，并冻结实际送审的条款、事实来源和时间字段，否则再次组装可能得到另一份合约。[签约用例](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/MerchantContractService.java) · [快照摘要](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-domain/src/main/java/io/github/loadup/productcenter/domain/model/SnapshotDigest.java) · [ProductCenter 架构](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/ARCHITECTURE.md)
+ID，并冻结实际送审的条款、事实来源和时间字段，否则再次组装可能得到另一份合约。[签约用例](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/MerchantContractService.java) · [快照摘要](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-domain/src/main/java/io/github/loadup/productcenter/domain/model/SnapshotDigest.java) · [ProductCenter 架构](../../pay/productcenter/#architecture)
 
 **Pay 持久化。** 建议在 productcenter 保存 `contract_publish_proposal`，包括
 `proposal_id, proposal_version, contract_id, plan_version_id, snapshot_payload, snapshot_hash, applicant_id, start_key, approval_instance_id, state, last_failure`

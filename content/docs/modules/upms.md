@@ -94,20 +94,23 @@ recorder。
 
 在 ConfigCenter 发布键 `loadup.modules.upms.security.password-strength`，值填写 `normal` 或 `strong`。
 
-| 选项 | 新密码要求 |
-| --- | --- |
-| `normal`（默认） | 至少 8 个 Unicode 字符，最多 72 个 UTF-8 字节 |
-| `strong` | 至少 12 个 Unicode 字符，须包含大写字母、小写字母、十进制数字和标点或符号，同样最多 72 个 UTF-8 字节 |
+| 选项             | 新密码要求                                                                                           |
+|------------------|------------------------------------------------------------------------------------------------------|
+| `normal`（默认） | 至少 8 个 Unicode 字符，最多 72 个 UTF-8 字节                                                        |
+| `strong`         | 至少 12 个 Unicode 字符，须包含大写字母、小写字母、十进制数字和标点或符号，同样最多 72 个 UTF-8 字节 |
 
-选择 ConfigCenter binder 由宿主负责。未配置 binder、远端键缺失或删除时，使用同名 Spring 配置，默认 `normal`。已发布的合法值会动态生效，非法远端值记录告警并保留当前规则。创建用户、注册、修改和重置密码均使用当前规则。已有密码继续用于登录。
+选择 ConfigCenter binder 由宿主负责。未配置 binder、远端键缺失或删除时，使用同名 Spring 配置，默认 `normal`
+。已发布的合法值会动态生效，非法远端值记录告警并保留当前规则。创建用户、注册、修改和重置密码均使用当前规则。已有密码继续用于登录。
 
 `GET /api/auth/password-policy` 公开当前规则名、最少字符数、UTF-8 字节上限及所需字符类型。Admin 的修改密码与重置密码表单读取此接口。
 
-邮箱重置使用 `POST /api/auth/password-reset/code` 请求验证码，再调用 `POST /api/auth/password-reset` 提交账号、验证码及新密码。宿主应配置 `PasswordResetEmailSender`，验证码只发给账号已验证的邮箱。验证码在签发实例保存，多实例部署需将请求验证码和提交重置路由到同一实例。
+邮箱重置使用 `POST /api/auth/password-reset/code` 请求验证码，再调用 `POST /api/auth/password-reset` 提交账号、验证码及新密码。宿主应配置
+`PasswordResetEmailSender`，验证码只发给账号已验证的邮箱。验证码在签发实例保存，多实例部署需将请求验证码和提交重置路由到同一实例。
 
 ## 角色菜单
 
-登录后以当前账号调用 `POST /api/upms/permission/user-menu`，请求体为 `{}`。返回账号有效角色及继承角色可见的菜单，按层级和排序字段排列。为角色分配二级菜单后，启用且可见的无路径上级分组会自动显示。页面菜单单独授权，分组本身不授予其子菜单。
+登录后以当前账号调用 `POST /api/upms/permission/user-menu`，请求体为 `{}`
+。返回账号有效角色及继承角色可见的菜单，按层级和排序字段排列。为角色分配二级菜单后，启用且可见的无路径上级分组会自动显示。页面菜单单独授权，分组本身不授予其子菜单。
 
 ## 输入与安全约定
 
@@ -177,7 +180,7 @@ UPMS 领域对象、对外 DTO 和持久化对象的审计时间统一为 `creat
 - 阶段 1C 已移除 UPMS app 对 infrastructure 的生产依赖；UpmsAutoConfiguration 仅扫描
   app，保留原密码编码及领域权限服务。UpmsPersistenceAutoConfiguration 独立登记六类默认 Gateway，逐接口
   ConditionalOnMissingBean，并用 beforeName 明确先于 app。Web/AuthServer 和 Pay admin 显式选择
-  infrastructure；源码及回归源码已同步，未构建或测试。完整依赖及例外见[阶段 0 基线](https://github.com/loadup-cloud/loadup-pay/blob/main/design/PHASE0_BASELINE.md)。
+  infrastructure；源码及回归源码已同步，未构建或测试。
 - `GitHubOAuthProvider` 在 app 内通过 Spring `RestClient` 调用 GitHub 的 token 和 userinfo 接口，是已登记的传输适配例外。
 - `loadup-components-authorization` 提供 `@PreAuthorize` 方法安全和 `UserContext`，不注册 HTTP 放行链。
 
@@ -223,9 +226,7 @@ audit-core，自动配置还引用其 AuditAutoConfiguration；app/domain 不直
 Facade 是 client 的业务契约，应用服务直接实现；Controller 和跨模块消费者依赖 Facade。domain 保留业务状态、规则与
 Gateway，表示层字段转换交给 Spring 管理的 MapStruct。共享配置固定 Spring 模式、构造器注入和目标字段严格校验。
 
-仓储依赖 database 的固定 UUID、审计时间、逻辑删除规则，由 database processor 自动生成带 @Mapper 的 XxxDOMapper（继承
-BaseMapper），并通过模块生成的 Tables 表达查询。字典删除与文件引用解绑明确使用物理删除；文件状态、通知归档和任务生命周期是业务状态，独立于
-BaseDO 的 deleted。
+仓储显式维护 ID 和审计时间。业务表按部署 schema 隔离。需要软删除的表由业务 SQL 维护状态和读取条件。
 
 所有数据对象的诊断文本使用 commons-json；诊断序列化与真实 API JSON 分离，避免因 HTTP 脱敏设置改变日志中的凭证披露规则。
 
@@ -237,9 +238,12 @@ HTTP envelope。
 
 ### 输入与安全约定
 
-`PasswordPolicy` 定义各档规则和前端读取的约束数据。`PasswordPolicySettings` 订阅 ConfigCenter 配置并提供当前策略。创建、注册、修改和重置在编码或写入前使用当前策略。`@ValidPassword` 在请求绑定时检查 `normal` 的基础约束。
+`PasswordPolicy` 定义各档规则和前端读取的约束数据。`PasswordPolicySettings` 订阅 ConfigCenter
+配置并提供当前策略。创建、注册、修改和重置在编码或写入前使用当前策略。`@ValidPassword` 在请求绑定时检查 `normal` 的基础约束。
 
-邮箱重置码绑定账号 ID、已验证邮箱和重置用途，有效期 5 分钟。应用在内存中原子地限制重发和验证次数，并在验证成功后作废该码。写入新密码时重新核对账号状态、已验证邮箱和原密码哈希。邮件由宿主提供的 `PasswordResetEmailSender` 发送。
+邮箱重置码绑定账号 ID、已验证邮箱和重置用途，有效期 5
+分钟。应用在内存中原子地限制重发和验证次数，并在验证成功后作废该码。写入新密码时重新核对账号状态、已验证邮箱和原密码哈希。邮件由宿主提供的
+`PasswordResetEmailSender` 发送。
 
 `PermissionService` 使用有效角色权限生成可见菜单树。它补齐启用且可见的无路径祖先分组，并按排序字段输出同级项。分组不会赋予页面权限。
 
@@ -255,8 +259,15 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 
 ### 分页契约
 
-纯分页输入使用 `io.github.loadup.commons.dto.PageQuery`。HTTP 字段为 `page` 与 `size`，缺失或为 null 时分别取 1 与 20。显式非法值会被拒绝，每页上限为 100。业务查询保留自身筛选字段及平面分页字段，通过 `PageQuery.normalized` 复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
+纯分页输入使用 `io.github.loadup.commons.dto.PageQuery`。HTTP 字段为 `page` 与 `size`，缺失或为 null 时分别取 1 与
+20。显式非法值会被拒绝，每页上限为 100。业务查询保留自身筛选字段及平面分页字段，通过 `PageQuery.normalized`
+复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
 
-领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和 `PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回 `PageResponse`。
+领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和
+`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回
+`PageResponse`。
 
-分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、`DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL 和载荷字段保持原有契约。
+分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
+`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
+`DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
+和载荷字段保持原有契约。

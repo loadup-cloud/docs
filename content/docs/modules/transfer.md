@@ -38,7 +38,9 @@ binder；本地 @Scheduled 不需要独立 Server。
 
 启用 S3 直传后，导入也可通过六参数 `submit` 提交 `sourceUploadToken`。新文件先上传到 `temp/`，任务提交时仅能指定
 `sourceFileId` 或 `sourceUploadToken` 之一。后者进入 `WAITING_SOURCE`，文件归档到 `resources/transfer-task/{taskId}/{token}`
-后才进入执行队列。File 自动归档时创建源文件引用。导出仍由服务端生成结果。
+后才进入执行队列。File 自动归档时创建源文件引用。源文件确认无法归档时，任务进入 `SOURCE_FAILED`。
+调用 `retry` 时提供一个新的 `sourceFileId` 或 `sourceUploadToken` 即可恢复同一任务，保留任务 ID、处理器与参数。
+Admin 的任务详情提供「更换源文件并重试」。导出仍由服务端生成结果。
 
 默认输入限制 20 MiB、输出限制 100 MiB；分别配置 `loadup.modules.transfer.max-input-bytes`、
 `loadup.modules.transfer.max-output-bytes`。输出先写入工作节点的临时文件，随后上传 DFS；临时目录需有足够空间。结果文件的留存由业务应用管理。
@@ -128,6 +130,9 @@ stateDiagram-v2
     [*] --> QUEUED: 提交已有文件导入或导出
     [*] --> WAITING_SOURCE: 提交直传源文件
     WAITING_SOURCE --> QUEUED: 确认源文件已归档
+    WAITING_SOURCE --> SOURCE_FAILED: 确认源文件无法归档
+    SOURCE_FAILED --> WAITING_SOURCE: 更换为新的直传源
+    SOURCE_FAILED --> QUEUED: 更换为已有文件
     QUEUED --> RUNNING: 扫描器条件领取
     RUNNING --> SUCCEEDED: 保存处理结果
     RUNNING --> FAILED: 执行失败并完成清理
@@ -137,7 +142,8 @@ stateDiagram-v2
 
 已有文件导入在同一数据库事务内建立源文件引用并创建任务。直传导入在同一事务内登记 File 归档意图并插入 WAITING_SOURCE，
 文件归档时提交正式文件记录和引用。显式重试在事务内 CAS 重排队并保护输入引用。任务、文件和上传会话使用同一事务 DataSource。
-扫描器按上次检查时间轮转等待归档批次，已归档项通过条件更新进入 QUEUED。
+扫描器按上次检查时间轮转等待归档批次，按任务状态和本次检查的源文件 ID 执行条件更新。
+更换源文件时，File 归档登记或文件引用与 Transfer 更新在同一事务提交。旧源文件的扫描结果无法改变更换后的任务。
 
 Scheduler 本地或 PowerJob binder 触发 transfer.scan，读取本部署有界候选 ID，使用
 QUEUED → RUNNING 条件更新抢占。RUNNING 不属于可领取条件，重复投递不会并发再次执行同一任务。扫描单个失败不阻断后续项，失败项保留

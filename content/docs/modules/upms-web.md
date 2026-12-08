@@ -34,8 +34,8 @@ Controller 接口使用 POST + JSON body。路径如下：
 | 权限         | `/api/upms/permission/{create,update,delete,detail,tree,user-menu}`                                         |
 | 部门         | `/api/upms/department/{create,update,delete,detail,tree,move}`                                              |
 | 本人账号安全 | `/api/account/security/{overview,logins,password}`                                                          |
-| 密码规则查询 | `GET /api/auth/password-policy` |
-| 邮箱密码重置 | `POST /api/auth/password-reset/code`、`POST /api/auth/password-reset` |
+| 密码规则查询 | `GET /api/auth/password-policy`                                                                             |
+| 邮箱密码重置 | `POST /api/auth/password-reset/code`、`POST /api/auth/password-reset`                                       |
 
 账号安全接口从认证主体取得用户 ID；改密请求只需 `oldPassword`、`newPassword`、`confirmPassword`。已签发 JWT 不会因改密立即失效。
 
@@ -47,7 +47,8 @@ JSON。接口返回的 `result`、`data` 以实际 HTTP 报文为准；SpringDoc
 
 ## 配置
 
-UPMS 登录策略使用 `loadup.modules.upms.security.login`，新密码强度使用 `loadup.modules.upms.security.password-strength`，公开路径使用
+UPMS 登录策略使用 `loadup.modules.upms.security.login`，新密码强度使用 `loadup.modules.upms.security.password-strength`
+，公开路径使用
 `loadup.security.resource-server.permit-all`。
 
 ## 接入步骤
@@ -70,6 +71,10 @@ UPMS 登录策略使用 `loadup.modules.upms.security.login`，新密码强度�
 `Cache-Control: no-store`。
 
 普通用户输出仍固定脱敏。编辑时省略敏感属性保持原值，不得回写掩码。完整约定见 [UPMS README](../upms/)。
+
+阶段 1C：本适配模块显式依赖 UPMS app 与 infrastructure，默认持久化不再依赖 app 隐式传递引入。持久化自动配置先于 app；Web
+自动配置保留在 app/Audit 之后，AuthServer 自动配置显式在 app 与 SAS 之后。注册路径与安全协议分工不变，登录、JWT
+身份、权限和路径实现未修改。自定义 Gateway 逐接口覆盖默认适配。构建与测试未运行。
 
 ---
 
@@ -131,3 +136,7 @@ HTTP /api/** → Controller → App Service → Client DTO 响应
 `UserSensitiveController` 使用方法权限和认证主体调用 app；`SensitiveReadAuditConfiguration` 在可选 AuditService 存在时装配默认
 recorder。自动配置顺序在 UPMS app 和审计模块之后。默认 recorder 的独立事务先提交审计元数据，异常不吞掉；无 audit 依赖时不装配默认
 recorder，app 对明文访问默认拒绝。
+
+阶段 1C：本适配模块显式依赖 UPMS app 与 infrastructure，默认持久化不再依赖 app 隐式传递引入。持久化自动配置先于 app；Web
+自动配置保留在 app/Audit 之后，AuthServer 自动配置显式在 app 与 SAS 之后。注册路径与安全协议分工不变，登录、JWT
+身份、权限和路径实现未修改。自定义 Gateway 逐接口覆盖默认适配。构建与测试未运行。

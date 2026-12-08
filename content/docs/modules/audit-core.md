@@ -18,15 +18,16 @@ sidebar:
 ```
 
 版本由 `loadup-framework-bom` BOM 管理。程序化接入注入 `io.github.loadup.modules.audit.client.facade.AuditFacade`，对外返回
-client DTO。自动带入默认持久化实现与 Flyway 迁移；配置使用 `loadup.modules.audit.*`，所需 DFS/Gotone/PowerJob 依赖与服务操作示例见上层接入手册。
+client DTO。自动带入默认持久化实现与 Flyway 迁移；配置使用 `loadup.modules.audit.*`，所需 DFS/Gotone/PowerJob
+依赖与服务操作示例见上层接入手册。
 
 ## 能力契约
 
-| 能力 | 本层提供 |
-| --- | --- |
-| 领域模型、用例编排、Spring Bean 装配与客户端 DTO 映射 | 是 |
-| 默认 JDBC Gateway、Flyway 迁移与持久化装配 | 是 |
-| HTTP 适配 | 由同一业务目录下可选 web 提供 |
+| 能力                                                  | 本层提供                      |
+|-------------------------------------------------------|-------------------------------|
+| 领域模型、用例编排、Spring Bean 装配与客户端 DTO 映射 | 是                            |
+| 默认 JDBC Gateway、Flyway 迁移与持久化装配            | 是                            |
+| HTTP 适配                                             | 由同一业务目录下可选 web 提供 |
 
 完整业务 API、配置及使用示例见 [模块接入手册](../audit/)；内部职责见 [ARCHITECTURE.md](./#architecture)。
 
@@ -43,7 +44,8 @@ client DTO。自动带入默认持久化实现与 Flyway 迁移；配置使用 `
 - `app`：用例编排、客户端 DTO 映射与自动装配；服务通过构造器依赖 Gateway。
 - `infrastructure`：DO、Mapper、GatewayImpl、Converter、Flyway 迁移与持久化自动装配。
 
-合并 Maven 模块不改变包职责，只把总是一起消费的持久化实现与用例编排放进同一发布单元。MapStruct 生成的 Spring 实现显式 Import，
+合并 Maven 模块不改变包职责，只把总是一起消费的持久化实现与用例编排放进同一发布单元。MapStruct 生成的 Spring 实现显式
+Import，
 无条件组件扫描。
 
 整体职责、事务和失败语义见 [业务架构](../audit/#architecture)，接入见 [README.md](./)。

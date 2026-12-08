@@ -23,11 +23,11 @@ sidebar:
 
 ## 能力契约
 
-| 能力 | 本层提供 |
-| --- | --- |
-| 领域模型、用例编排、Spring Bean 装配与客户端 DTO 映射 | 是 |
-| 默认 JDBC Gateway、Flyway 迁移与持久化装配 | 是 |
-| HTTP 适配 | 由同一业务目录下可选 web 提供 |
+| 能力                                                  | 本层提供                      |
+|-------------------------------------------------------|-------------------------------|
+| 领域模型、用例编排、Spring Bean 装配与客户端 DTO 映射 | 是                            |
+| 默认 JDBC Gateway、Flyway 迁移与持久化装配            | 是                            |
+| HTTP 适配                                             | 由同一业务目录下可选 web 提供 |
 
 完整业务 API、配置及使用示例见 [模块接入手册](../transfer/)；内部职责见 [ARCHITECTURE.md](./#architecture)。
 
@@ -44,7 +44,8 @@ sidebar:
 - `app`：用例编排、客户端 DTO 映射与自动装配；服务通过构造器依赖 Gateway。
 - `infrastructure`：DO、Mapper、GatewayImpl、Converter、Flyway 迁移与持久化自动装配。
 
-合并 Maven 模块不改变包职责，只把总是一起消费的持久化实现与用例编排放进同一发布单元。MapStruct 生成的 Spring 实现显式 Import，
+合并 Maven 模块不改变包职责，只把总是一起消费的持久化实现与用例编排放进同一发布单元。MapStruct 生成的 Spring 实现显式
+Import，
 无条件组件扫描。
 
 整体职责、事务和失败语义见 [业务架构](../transfer/#architecture)，接入见 [README.md](./)。

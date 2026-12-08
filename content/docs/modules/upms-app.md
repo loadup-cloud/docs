@@ -9,7 +9,8 @@ sidebar:
 UPMS 应用服务与业务编排。
 
 `AccountSecurityService` 提供本人安全概览、按用户 ID 查询登录历史以及使用旧密码修改密码的应用入口。HTTP 适配见
-`loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。管理员手动锁定不会因超时自动解除。新密码强度使用 `loadup.modules.upms.security.password-strength`，默认 `normal`。宿主配置 ConfigCenter binder 后，该键可动态更新。
+`loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。管理员手动锁定不会因超时自动解除。新密码强度使用
+`loadup.modules.upms.security.password-strength`，默认 `normal`。宿主配置 ConfigCenter binder 后，该键可动态更新。
 
 ## 引入
 
@@ -55,6 +56,11 @@ UPMS 应用服务与业务编排。
 必须同步持久化且传播失败；缺失 recorder 时拒绝明文。输出 DTO 在审计成功后由 Spring MapStruct converter 构造。HTTP 入口由
 web 适配提供；配置与授权示例见 [UPMS README](../upms/)。
 
+阶段 1C：仅引入 app 时须提供六类 Gateway（User、Role、Permission、Department、LoginLog、UserOAuthBinding）及 Clock。默认数据库实现须额外引入
+loadup-modules-upms-infrastructure；app 不再传递引入 JDBC/ORM 实现。应用服务按各自构造依赖正常装配，缺少必需端口会暴露装配错误，不以粗粒度条件静默禁用整个
+UPMS。原 PasswordEncoder 注册规则、Delegating 编码及无前缀 BCrypt 匹配回退、领域服务 ConditionalOnMissingBean
+保留。源码及装配回归源码已调整，未构建或测试。
+
 ---
 
 <a id="architecture"></a>
@@ -64,14 +70,19 @@ web 适配提供；配置与授权示例见 [UPMS README](../upms/)。
 
 UPMS 应用服务与业务编排。
 
+`GitHubOAuthProvider` 在此层通过 Spring `RestClient` 调用 GitHub 的 token 和 userinfo 接口并解析响应，是已登记的传输适配例外（阶段 0 E15）。
+
 ### Maven 依赖边界
 
-直接依赖的框架模块：
+以下列核心依赖，完整直接声明见 [POM](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-app/pom.xml)。app
+不再依赖或扫描 infrastructure。UpmsAutoConfiguration 只注册应用层及既有领域服务，Gateway 由消费者提供；spring-tx 与
+spring-security-crypto 改为显式声明。
+
+核心内部依赖：
 
 - `loadup-modules-upms-domain`
-- `loadup-modules-upms-infrastructure`
 
-直接依赖的外部坐标（不含测试与 provided scope）：
+主要外部坐标（非完整清单，不含测试与 provided scope）：
 
 - `org.apache.commons:commons-lang3`
 - `org.springframework.boot:spring-boot-starter`
@@ -125,3 +136,8 @@ Client Service → 应用服务编排 → 领域服务/Gateway → 基础设施�
 `UserSensitiveReadService` 不依赖具体审计实现，通过 `ObjectProvider<SensitiveReadAudit>` 支持普通 UPMS 无审计部署；明文操作必须有
 recorder。顺序为参数校验 → 租户范围内目标查询 → 最新角色及资源数据范围判定 → 可靠审计 → MapStruct
 输出映射。任一步失败不返回原值。禁止超级管理员短路或根据请求参数关闭审计。
+
+阶段 1C：仅引入 app 时须提供六类 Gateway（User、Role、Permission、Department、LoginLog、UserOAuthBinding）及 Clock。默认数据库实现须额外引入
+loadup-modules-upms-infrastructure；app 不再传递引入 JDBC/ORM 实现。应用服务按各自构造依赖正常装配，缺少必需端口会暴露装配错误，不以粗粒度条件静默禁用整个
+UPMS。原 PasswordEncoder 注册规则、Delegating 编码及无前缀 BCrypt 匹配回退、领域服务 ConditionalOnMissingBean
+保留。源码及装配回归源码已调整，未构建或测试。
