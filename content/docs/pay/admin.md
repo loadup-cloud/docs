@@ -47,8 +47,11 @@ Admin 代理 realtime 的交易投影查询，下列路由均为 POST，所需�
 | `/api/trades/payments` | 按订单号、状态和创建时间分页查询支付投影 |
 | `/api/trades/refunds` | 按退款请求号、订单号、状态和创建时间分页查询退款投影 |
 | `/api/trades/detail` | 按订单号读取订单投影和退款汇总 |
+| `/api/trades/refund-requests/detail` | 按 `refundRequestId` 或 `merchantRefundNo` 二选一查询退款业务主单 |
 
 查询范围由服务端配置 `loadup.admin.trade.merchant-id`（环境变量 `REALTIME_MERCHANT_ID`）固定，Admin 覆盖请求中的收款商户，不接受客户端自报商户身份。Admin 不直连 realtime，而是通过 Gateway 的 `/api/realtime/trades`（`PAY_GATEWAY_BASE_URL`）访问，并用 Service Auth 获取令牌：注册 `realtime` 的 `service-id` 为 `trade-query`，令牌身份为 MERCHANT_APP，商户为同一配置值；OAuth 客户端 `trade-query.default.realtime` 需在 OAuth server 预置。`V20261208000000__trade_query_permissions.sql` 声明菜单与动作权限。
+
+2026-12-08 的支付宝全额退款结果已通过 Realtime 的商户查询验证。Admin 代理使用同一查询契约，管理端登录和权限链路另列验收。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
 
 ## UPMS、签名密钥与启动配置
 
@@ -78,13 +81,13 @@ Pay Admin 是单模块可执行应用，Maven 工件 `loadup-pay-admin` 同时�
 | 操作员身份 | UPMS 用户、登录和权限装配 | Admin 数据库与 UPMS |
 | 商户管理 | `/api/merchantmng/**` BFF | merchantcenter |
 | 产品与合约管理 | `/api/productmng/**`、`/api/merchantmng/product/**` BFF | productcenter |
-| 交易投影查询 | `/api/trades/detail`、`/api/trades/{orders,payments,refunds}` BFF | realtime |
+| 交易投影查询 | `/api/trades/detail`、`/api/trades/{orders,payments,refunds,refund-requests/detail}` BFF | realtime |
 | OAuth 客户端管理 | `/api/oauth/clients/**` BFF | oauth2-server |
 | Admin 验证密钥 | `GET /oauth2/jwks` 公钥发布 | Admin KMS/JWKSource |
 
 Admin 验证 UPMS 登录令牌和动作权限，随后向 OAuth server 获取目标受众的 Admin SERVICE 令牌。各管理服务验证服务令牌和动作 scope。Admin 审计记录 UPMS 用户 ID，各服务使用独立数据库。
 
-`TradeQueryManagementController` 复用同一模式，但 realtime 要求商户身份：Admin 以 `loadup.admin.trade.merchant-id` 覆盖查询中的收款商户，并用 `trade-query.default.realtime` 的 MERCHANT_APP 令牌调用 Gateway 的 `/api/realtime/trades`，不接受客户端自报商户，也不直连 realtime Service。
+`TradeQueryManagementController` 复用同一模式，但 realtime 要求商户身份：Admin 以 `loadup.admin.trade.merchant-id` 覆盖查询中的收款商户，并用 `trade-query.default.realtime` 的 MERCHANT_APP 令牌调用 Gateway 的 `/api/realtime/trades`，请求的商户范围由 Admin 注入，网关转发到 Realtime。退款主单查询支持退款主单 ID 或商户退款号。
 
 ### UPMS 和数据库
 

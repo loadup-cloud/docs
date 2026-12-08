@@ -27,7 +27,7 @@ title: "LimitCenter 商户额度"
 | `/expire` | LimitExecutionFacade.expire | `pay:limit:expire` |
 | `/confirm` | LimitSettlementFacade.confirm | `pay:limit:confirm` |
 | `/release` | LimitSettlementFacade.release | `pay:limit:release` |
-| `/restore-refund` | LimitRefundFacade.restoreRefund | `pay:limit:refund:restore` |
+| `/restore-refund` | LimitRefundFacade.restoreRefund | Acquire SERVICE，`pay:limit:refund:restore` |
 
 现有业务 Facade 分别实现九个操作；MerchantLimitFacade 保留进程内组合视图。详情以
 operationId 查询，限定原调用 service_id；令牌轮换不改变 service_id。
@@ -37,7 +37,7 @@ operationId 查询，限定原调用 service_id；令牌轮换不改变 service_
 资源服务器验证 JWT 签名、issuer、audience、有效期及 token_use=access。adapter 还要求签名
 claim：principal_type=SERVICE、service_id，以及 sub=service_id；service 标识最长64字符且不得首尾空白。部署标识与 schema 由本地固定配置决定，不要求 JWT tenant_id。权限取自框架认证结果。请求体与请求头不能指定可信调用身份；本地事务不再绑定租户上下文。
 
-认证方只向受控 productcenter 发布流程授予激活权限，只向 payment 授予预占、执行、校验、过期和查询权限。这些内部服务接口不直接向商户开放。payment
+ProductCenter 获得策略激活权限，Payment 获得付款额度操作权限，Acquire 获得退款恢复权限。这些内部服务接口不直接向商户开放。payment
 必须从首次受理事实提供 operationId/paymentId、initiatedAt、金额及原准入 policyId/version/hash，不能接受商户或浏览器任填日期来选择额度窗口。
 
 productcenter 已补初始规则的可靠发布/回执落库源码，见[product说明](../productcenter/)
@@ -78,11 +78,9 @@ LIMIT_PERMIT_UNAVAILABLE。不要复用JWT/商户通知密钥。
 
 ## 验证边界
 
-待验收：PostgreSQL 初始化、全桶并发/回滚、许可重放与轮换、原桶退款恢复，以及 productcenter/payment 的真实授权和 HTTP 链路。
+2026-12-08 支付宝沙箱已验证 Acquire 用同一退款分配重投额度恢复任务，LimitCenter 确认累计成功退款为 100 分。冻结策略返回 `NO_ACTION`，本次额度恢复量为 0 分。实际恢复金额或笔数的策略、全桶并发回滚和许可密钥轮换仍需独立运行验收。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
 
-本地启用 `local` profile 时，许可签名使用 `application-local.yml` 中固定的开发密钥（v1），可由 `LIMITCENTER_PERMIT_SECRET` 覆盖。覆盖值至少需要 32 个 UTF-8 字节；开发密钥仅用于本地，生产环境必须单独生成随机密钥。
-
-阶段 3 已同步目标无关事实头与目标级交付边界；旧已冻结载荷/回执保留原样读取，身份、权限、原绑定、幂等和可靠交付规则不变。完整付款证据路径已替代 acquire 落账和额度确认/释放的同步回查；旧冻结载荷保持原查证，退款恢复和费用退款保留最新累计读取。当前契约与待运行验收见[财务证据记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE3_FINANCIAL_EVIDENCE.md)。源码及回归源码已调整，未构建或测试；详见[阶段 3 实施记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE3_IMPLEMENTATION.md)。
+本地 `local` profile 的许可签名使用 `application-local.yml` 中的开发密钥。通过 `LIMITCENTER_PERMIT_SECRET` 提供至少 32 个 UTF-8 字节的环境专用密钥。
 
 ## 子模块入口
 
@@ -100,7 +98,7 @@ LIMIT_PERMIT_UNAVAILABLE。不要复用JWT/商户通知密钥。
 <a id="architecture"></a>
 ## 设计与实现
 
-阶段 0 的[额度结算与退款恢复时序](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE0_FLOWS.md)已按当前实现核对。Confirm/Release 首次及重复调用均可能在本地 settlement receipt 检查前查询 payment；restore-refund 则先按 refundId 查本地回执，命中直接校验重放。两者的源端可用性依赖不能混同；后续事实契约调整尚未实施。
+Payment 提交额度确认与安全释放。Acquire 在退款业务落账后提交退款额度恢复命令，LimitCenter 与本地付款确认回执绑定。
 
 接入及配置见 [README](./)，跨服务协议与数据库基线见 [总体架构](../#architecture)。
 
@@ -209,39 +207,16 @@ ID 不二次记账；改参数或成功/未收款冲突拒绝。release 同事�
 
 ### 成功退款恢复与权威事实
 
-内部 `restore-refund` HTTP 操作 实现 `LimitRefundFacade.restoreRefund`，只接受配置的 payment SERVICE 和
-`pay:limit:refund:restore`。原 `LimitRefundRestoreCommand` 绑定
-operation/payment/refund/version/businessEvent、单笔成功退款金额、原消息付款累计成功退款、币种和成功证据。业务 Facade
-继续分切片装配，MerchantLimitFacade 聚合继承该切片。
+内部 `POST /api/internal/v1/limitcenter/operations/restore-refund` 只接受配置的 Acquire SERVICE 和 `pay:limit:refund:restore`。Acquire 的 `LimitRefundRestoreCommand` 携带 `RefundFinancialEvidence`，绑定退款分配 ID、原付款和额度操作、成功退款金额、已提交的付款累计已退额、退款容量版本及终态证据。
 
-首次调用在本地事务外调用 payment 的 refund-facts HTTP 操作
-，验证真实成功子退款与原付款、operation/商户/订单/币种/金额/版本/证据/首次受理时间。查询专供 limitcenter SERVICE 和
-`pay:payment:refund-facts`，按 payment 的 parent→request→capacity→child 锁顺序复核原付款永久 claim、成功退款永久 claim
-与渠道成功记录，返回该付款最新累计已退及 capacity 版本。旧消息的累计可小于最新权威累计，使用已验证的最新累计推进高水位。
+首先按原退款分配 ID 查询回执。同参数返回原结果，改参拒绝。首次处理检查命令与证据的一致性，再按原额度操作锁定门禁，复核原始 Payment 所有权、付款已经确认，以及本地确认回执的付款版本、证据和活动尝试。原预占仍为 `RESERVED` 或 `EXECUTING` 时返回 `DEPENDENCY_NOT_READY`，由投递任务重试。
 
-本地按 operation gate→原策略 head/revision→原 buckets 加锁；必须先完成付款 Confirm，且存在匹配原成功版本/证据/attempt
-的确认回执。原预占尚为 RESERVED/EXECUTING 时返回 DEPENDENCY_NOT_READY，保持出站重试，不提前写退款回执。原已确认但缺确认回执属于损坏。当前合约是否活跃、当前
-revision 如何改恢复规则，均不覆盖原 reservation 冻结解释。
+按原付款受理时间和冻结规则读取原桶。累计退款高水位决定金额恢复差额。策略为 `FULL_PAYMENT_REFUNDED_ONCE` 时，累计达到原付款全额才恢复笔数。旧版本和重复投递不会再次恢复。桶变更、恢复高水位和 `limit_refund_receipt` 同事务提交，依据实际差额返回 `RESTORED` 或 `NO_ACTION`。
 
-根据原 initiatedAt、原规则的 DAY/WEEK/MONTH/LIFETIME 键读取原 items，只减原 buckets 的 used，保留 held
-和窗口身份，不创建退款发生日/月的新桶，不改订单可付款额。金额按累计成功退款高水位计算各 item
-的正差额；FULL_PAYMENT_REFUNDED_ONCE 只有累计达到原付款全额才恢复该付款的笔数，每 item 最多一次。乱序/重复不再次恢复，NO_RESTORE
-明确保存 NO_ACTION。
-
-bucket CAS、item restored 高水位和 `limit_refund_receipt` 同事务保存；失败整体回滚。refundId 唯一，完整命令按 UTF-8
-长度分帧 SHA-256 绑定；同退款改参拒绝，原参数直接返回首次结果，不再次依赖 payment
-可用性。回执保存原累计、权威累计/版本、首次恢复金额/笔数、来源服务、acceptedAt。返回的 restoredAmountMinor
-是逻辑付款本次恢复额，不把相同金额的日/月/终生规则恢复量相加。
-
+2026-12-08 沙箱以 100 分累计退款验证了该接口和回执，所用冻结策略返回 `NO_ACTION`。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
 
 ### 能力限制与待验收
 
 不支持父商户共享桶、规则身份/历法迁移或跨 attempt 安全替换；显式 expire 不释放 EXECUTING。confirm 的 succeededAt 只保留来源元数据，归桶取原 initiatedAt。
 
 待验收：激活/预占竞争、全桶原子回滚、许可签名及旧键重放、Release-before-Reserve 围栏、权威事实查询与退款高水位幂等；不能用内存事务夹具替代真实数据库证明。
-
-### 阶段 3 事件边界
-
-仍消费原 confirm/release/restore 命令；payment 侧规范事实与投递，不新增绕过额度用例的 EventEnvelope 入口。confirm/release 命令新增完整 PaymentFinancialEvidence，有完整证据时从其构造本地 facts 并保留原绑定/attempt/原桶/policy/gate/receipt 校验，无证据的旧路径仍先查证后查回执。退款先回放回执，再读取最新累计；新增 RefundFinancialEvidence 校验冻结来源与容量版本，不用冻结累计替代最新累计。详细映射、回查保留原因和待运行验收见[实施记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE3_IMPLEMENTATION.md)。本轮未构建或测试。
-
-完整契约、逐条查询决策及未运行验证见[财务证据记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE3_FINANCIAL_EVIDENCE.md)。
