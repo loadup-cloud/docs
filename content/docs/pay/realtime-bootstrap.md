@@ -10,7 +10,7 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-bootstrap:0.0.1-SNAPS
 
 可执行入口为 `io.github.loadup.realtime.RealtimeApplication`。默认 HTTP 端口为 8080；`local` profile 使用 8086。主配置为 `src/main/resources/application.yml`，本地配置为 `application-local.yml`。
 
-启动需提供 `REALTIME_JDBC_URL`、`REALTIME_JDBC_USERNAME`、`REALTIME_JDBC_PASSWORD`、`JWT_ISSUER_URI`、`JWT_JWK_SET_URI`、`DEPLOYMENT_CODE` 和 `DEPLOYMENT_DATABASE_SCHEMA`。入站 audience 默认取应用名 `realtime`。Flyway 仅扫描 `db/migration/pay/{vendor}/realtime`。`REALTIME_ACQUIRE_SERVICE_ID` 和 `REALTIME_PAYMENT_SERVICE_ID` 默认分别为 `acquire`、`payment`，用于限制投影生产方身份。
+启动需提供 `REALTIME_JDBC_URL`、`REALTIME_JDBC_USERNAME`、`REALTIME_JDBC_PASSWORD`、`JWT_ISSUER_URI`、`JWT_JWK_SET_URI`、`DEPLOYMENT_CODE` 和 `DEPLOYMENT_DATABASE_SCHEMA`。入站 audience 默认取应用名 `realtime`。Flyway 仅扫描 `db/migration/pay/postgresql/realtime`。`REALTIME_ACQUIRE_SERVICE_ID` 和 `REALTIME_PAYMENT_SERVICE_ID` 默认分别为 `acquire`、`payment`，用于限制投影生产方身份。
 
 内部投影 POST 接口：`/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；订单由 Acquire 投影，支付由 Payment 投影，退款子单/汇总/主单由 Acquire 投影。商户读接口：`/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。投影方使用服务凭证，不转发商户令牌；查询使用真实认证商户主体。此读模型不提供资金裁定或可付余额。
 
@@ -33,6 +33,6 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-bootstrap:0.0.1-SNAPS
 
 ### 启动、数据库和迁移
 
-`application.yml` 读取 `REALTIME_JDBC_*`、JWT 和部署配置，启用 Flyway，位置固定为 `classpath:db/migration/pay/{vendor}/realtime`。入站 audience 为 `realtime`；来源服务 ID 默认 `acquire` 和 `payment`。`application-local.yml` 指向本地 `loadup_realtime` 数据库并设置 8086 端口；默认端口为 8080。虚拟线程默认关闭。
+`application.yml` 读取 `REALTIME_JDBC_*`、JWT 和部署配置，启用 Flyway，位置固定为 `classpath:db/migration/pay/postgresql/realtime`。入站 audience 为 `realtime`；来源服务 ID 默认 `acquire` 和 `payment`。`application-local.yml` 指向本地 `loadup_realtime` 数据库并设置 8086 端口；默认端口为 8080。虚拟线程默认关闭。
 
 本地回执和投影使用同一事务，确保 ACK 与读模型变更一起提交。此服务不查询或修改交易源数据库。数据版本与回执不变量见[服务架构](../realtime-service/#architecture)，运行验收要求见[Pay 总体架构](../#architecture)。

@@ -87,14 +87,26 @@ loadup:
 Task 从 JDBC 连接元数据识别 PostgreSQL 或 MySQL。MySQL 使用 8.0.17 及以上版本和 InnoDB。运行时查询集中在 `TaskSql.Query`。
 
 `table-prefix` 默认是 `loadup_`，应用于 `task` 和 `task_operation`。前缀可留空，非空时以小写字母开头，只含小写字母、数字和下划线，最多
-49 个字符。应用的初始迁移可将绑定后的 `TaskProperties` 传给 `TaskSchema.initialScript`，在迁移连接上执行返回的脚本。例如：
+49 个字符。Framework 提供版本化迁移 `db/migration/framework/{postgresql,mysql}/task/V20260101000001__create_task.sql`，
+表名和索引名使用 `${taskTablePrefix}` 占位符。应用把对应方言目录加入 `spring.flyway.locations`，并用 Flyway placeholder 绑定运行时前缀：
+
+```yaml
+spring:
+  flyway:
+    locations:
+      - classpath:db/migration/framework/postgresql/task
+    placeholders:
+      taskTablePrefix: ${loadup.task.table-prefix:loadup_}
+```
+
+使用版本化迁移时不再复制 `db/task/**/schema.sql`。需要编程建表的测试或工具可继续使用 `TaskSchema.initialScript`：
 
 ```java
 ScriptUtils.executeSqlScript(connection, TaskSchema.initialScript(taskProperties));
 ```
 
 该入口读取对应方言的 `db/task/pg/schema.sql` 或 `db/task/mysql/schema.sql`，为表和索引应用同一前缀。例如 `ops_` 会生成
-`ops_task` 和 `ops_task_operation`。直接执行原始 SQL 文件会使用默认前缀 `loadup_`。已有库更换前缀时，应通过新的版本化迁移重命名已有表及索引。
+`ops_task` 和 `ops_task_operation`。占位符值必须与 `loadup.task.table-prefix` 指向同一配置项。已有库更换前缀时，应通过新的版本化迁移重命名已有表及索引。
 
 `trigger` 选择扫描入口。默认 `local`，上一批结束后按 `poll-interval` 等待，默认 1 分钟。`scheduler` 关闭本地轮询，由
 Scheduler 唤醒同一个 Dispatcher。每次扫描按任务类型轮流领取，每轮从每个类型最多领取一条，每个类型在一次扫描中累计最多领取

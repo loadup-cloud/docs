@@ -10,7 +10,7 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-service:0.0.1-SNAPSHO
 
 本模块是 Realtime 的可复用业务 JAR，提供订单、付款、退款及退款汇总投影的版本校验、写入和商户读模型查询。它包含 domain、app、infrastructure 包，不是独立可执行服务；HTTP 入口由 `loadup-pay-realtime-bootstrap` 提供，跨模块契约由 `loadup-pay-realtime-client` 提供。
 
-投影与接收回执使用本服务 PostgreSQL 数据源并在本地事务内提交。Flyway 迁移位于 `src/main/resources/db/migration/pay/{vendor}/realtime`，由 bootstrap 启动配置扫描。集成时需为 bootstrap 配置 `REALTIME_JDBC_URL/USERNAME/PASSWORD`、schema、部署标识和 JWT 资源服务器参数。
+投影与接收回执使用本服务 PostgreSQL 数据源并在本地事务内提交。Flyway 迁移位于 `src/main/resources/db/migration/pay/postgresql/realtime`，由 bootstrap 启动配置扫描。集成时需为 bootstrap 配置 `REALTIME_JDBC_URL/USERNAME/PASSWORD`、schema、部署标识和 JWT 资源服务器参数。
 
 服务职责、版本和事务规则见 [Realtime 服务架构](./#architecture)、[bootstrap 架构](../realtime-bootstrap/#architecture)及[Pay 总体架构](../#architecture)。
 
@@ -33,7 +33,7 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-service:0.0.1-SNAPSHO
 
 Domain 模型包括四种投影、退款汇总、来源版本、投影推进状态及处理回执。每种来源独立比较 aggregate/source version：高版本通过条件更新推进，同版本同内容幂等，旧版本不覆盖新事实，同版本冲突拒绝。领域层不依赖 Spring 或 ORM 注解。
 
-Infrastructure 使用数据对象、Mapper、转换器和 `TradeProjectionCodec` 实现存储。投影记录与 `ProjectionReceipt` 在同一数据库事务内更新，保证重复投递返回可复用的处理 ACK。迁移在 `src/main/resources/db/migration/pay/{vendor}/realtime`，只由 bootstrap 启动时执行。
+Infrastructure 使用数据对象、Mapper、转换器和 `TradeProjectionCodec` 实现存储。投影记录与 `ProjectionReceipt` 在同一数据库事务内更新，保证重复投递返回可复用的处理 ACK。迁移在 `src/main/resources/db/migration/pay/postgresql/realtime`，只由 bootstrap 启动时执行。
 
 ### 不变量与边界
 
