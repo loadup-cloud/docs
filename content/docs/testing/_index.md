@@ -195,6 +195,8 @@ mvnd -B -ntp -T 1 clean verify -Dit.test=FixtureEntryPointsIT,MockMvcFixtureIT
 - [夹具接口](https://github.com/loadup-cloud/loadup-testify/tree/main/src/main/java/io/github/loadup/testify/fixture)
 - [父子表事务与异步断言测试](https://github.com/loadup-cloud/loadup-testify/blob/main/src/test/java/io/github/loadup/testify/test/service/FixtureRelationsIT.java)
 
+测试源集在 JUnit 中调用 ModuleBoundaries.check("io.github.loadup.modules.gotone") 检查生产包。传入实际业务根包。规则覆盖领域反向依赖、应用访问远端 HTTP 契约、服务直连基础设施及跨域实现依赖。Testify 只在 test scope 引入。
+
 ---
 
 <a id="architecture"></a>
@@ -325,3 +327,9 @@ flowchart TD
 - Pay 消费试点在 PostgreSQL 18 上验证 Payment、Acquire 和 Realtime 的按键即时断言。
 
 接入和运行命令见 [README](./)。
+
+测试源集在 JUnit 中调用 ModuleBoundaries.check("io.github.loadup.modules.gotone") 检查生产包。传入实际业务根包。规则覆盖领域反向依赖、应用访问远端 HTTP 契约、服务直连基础设施及跨域实现依赖。Testify 只在 test scope 引入。
+
+#### 架构依赖检查
+
+公共规则工厂的公开类型引用 ArchUnit，因此 Testify 显式以 compile 作用域声明 ArchUnit，避免父 BOM 的 test 作用域使主代码编译失败。业务工程仅在 test 作用域引入 Testify。ModuleBoundariesTest 选择生产包根，交付前检查运行时依赖树与应用包。

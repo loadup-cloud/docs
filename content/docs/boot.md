@@ -112,7 +112,7 @@ loadup:
 
 ## 装配约定
 
-- Flyway 扫描 `classpath:db/migration/boot/{vendor}` 和 `classpath:db/migration/modules/{vendor}`。Boot 自有脚本和业务模块脚本按归属存放。启动时，业务连接与迁移共用同一个 PostgreSQL schema 或 MySQL database。
+- Flyway 从 framework/{vendor}/task、framework/{vendor}/sequence 和 modules/{vendor} 加载迁移。Task 和 Sequence 与运行时共享前缀属性，默认 loadup_。
 
 ### MySQL 8 接入
 
@@ -122,7 +122,7 @@ loadup:
 将 `{vendor}` 解析为 `mysql` 并选择对应的脚本。启动默认执行迁移，
 用 `SPRING_FLYWAY_ENABLED=false` 可关闭。MySQL 数据源默认使用 READ COMMITTED。
 - Framework 的 Database 组件为 Spring Data JDBC 与 Spring JDBC 提供共享事务连接，UPMS 可在事务内读取刚写入的部门和角色。
-- `local` profile 使用本地 DFS，Transfer 的 `transfer.scan` 由本地 Scheduler 每分钟触发。具体导入导出类型由应用注册处理器。
+- `local` profile 使用本地 DFS，Transfer 的 `transfer.reconcile` 由本地 Scheduler 每分钟触发。具体导入导出类型由应用注册处理器。
 - 本地环境注册 `demo-csv-export` 和 `demo-csv-import`。导出生成示例 CSV，导入校验 UTF-8 `value,label` 两列的无引号
   CSV，并生成通过和拒绝行数报告。示例导入不写业务表。
 - UPMS 使用 Framework 的本地 KMS 签发和校验 JWT。通知收件箱接受用户令牌，内部异步提交接口仍要求有对应 scope 的服务令牌。
@@ -175,7 +175,7 @@ flowchart TD
 
 ### 启动与数据
 
-`application.yml` 指定部署代码、连接、存储、认证以及三个 Flyway 根目录。Boot 自有脚本维护序列分配表和任务队列表。依赖 JAR 的迁移随 `framework` 与 `modules` 根目录加载。Flyway 根据 JDBC 产品解析 `db/{vendor}`，共用一个历史表和固定的 PostgreSQL schema 或 MySQL database。Database 为 Spring Data JDBC 和 Spring JDBC 提供同一事务连接。
+Boot 显式装配 Framework 的 Task、Sequence 和 Modules 方言目录。组件维护 DDL，宿主绑定表前缀和固定 schema。Database 为 Spring Data JDBC 和 Spring JDBC 提供同一事务连接。
 
 `local` profile 提供本机参数。启用管理员初始化后，`LocalAdminBootstrap` 维护初始部门、角色和账号。启用设备领用示例时，`LocalDeviceRequestBootstrap` 准备发布版本，`LocalDeviceRequestController` 提供示例发现入口。`LocalTransferHandlers` 在本地提供 CSV 示例。
 
@@ -185,6 +185,6 @@ flowchart TD
 
 UPMS 登录使用本应用签发组件生成用户 JWT，资源端验证签名、issuer、受众与时效。Web 请求中的 `X-Tenant-Code` 与部署代码校验，数据库 schema 始终由部署配置选择。内部服务必须提供相应的服务 scope，兜底安全链保留健康检查入口。
 
-Transfer 通过 `transfer.scan` 本地 Cron 检查待执行记录。Gotone 投递由持久化 Task Worker 领取，站内信和投递状态使用同一事务更新，邮件与短信等外部传输使用各自 Provider。
+Transfer 通过 `transfer.reconcile` 本地 Cron 检查归档和失联记录，transfer.execute 由 Task Worker 领取。Gotone 投递由持久化 Task Worker 领取，站内信和投递状态使用同一事务更新，邮件与短信等外部传输使用各自 Provider。
 
 [启动与配置](./) · [Modules 架构](../modules/#architecture) · [Framework 架构](https://github.com/loadup-cloud/loadup-framework/blob/main/ARCHITECTURE.md)

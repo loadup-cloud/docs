@@ -160,6 +160,8 @@ Controller。成功确认后直接删除任务，查询不再返回该行，提�
 
 本次重构未运行构建、测试或部署验收。
 
+GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务先调用 guard.lock()，使用同一数据源锁定当前队列行并检查令牌和数据库时钟。令牌不公开，校验失败回滚。本机制不提供自动续租。
+
 ---
 
 <a id="architecture"></a>
@@ -209,3 +211,5 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 每条任务独立领取、确认或重试。慢任务和关键投递可分别部署执行节点。
 
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
+
+GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务先调用 guard.lock()，使用同一数据源锁定当前队列行并检查令牌和数据库时钟。令牌不公开，校验失败回滚。本机制不提供自动续租。

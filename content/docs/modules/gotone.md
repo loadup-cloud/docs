@@ -90,6 +90,8 @@ Push 提交每个账号实际签发的设备令牌。同一请求可为一个设
 - 业务实现的[接入](../gotone-core/)与[设计](../gotone-core/#architecture)。
 - Web 适配的[接入](../gotone-web/)与[设计](../gotone-web/#architecture)。
 
+应用通过 GotoneConfigurationPort、GotoneDeliveryPort 使用配置和投递数据。端口持有用例模型，JDBC Store 实现端口，自动配置负责装配。
+
 ---
 
 <a id="architecture"></a>
@@ -147,3 +149,5 @@ Mapper 与 Framework Task 共享 Spring 管理的连接与事务。
 `approval.pending` IN_APP 配置，示例见[详细设计](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-gotone/DESIGN.md)。
 
 [接入方式](./) · [详细设计](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-gotone/DESIGN.md)
+
+应用通过 GotoneConfigurationPort、GotoneDeliveryPort 使用配置和投递数据。端口持有用例模型，JDBC Store 实现端口，自动配置负责装配。
