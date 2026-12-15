@@ -55,8 +55,8 @@ Push 提交每个账号实际签发的设备令牌。同一请求可为一个设
 ## 调用
 
 跨模块从业务提交后的后台任务调用 `GotoneFacade.submit(source, senderId, command)`。服务间使用
-`POST /api/internal/v1/gotone/submit`，要求 SERVICE JWT 及 `gotone:submit` scope。使用
-`GET /api/internal/v1/gotone/requests/{id}` 查询本来源的投递，要求 `gotone:status` scope。
+`POST /api/internal/v1/gotone/submit`，要求 SERVICE JWT 及 `gotone:submit` 权限。使用
+`GET /api/internal/v1/gotone/requests/{id}` 查询本来源的投递，要求 `gotone:status` 权限。
 
 ```json
 {
@@ -128,6 +128,21 @@ Push 按设备令牌及其账号拆成独立 Task，Webhook 按已发布的端�
 Webhook 限定在原目标账号，SMS 和 Email 可以重新选择账号。响应不明时记录
 `UNKNOWN`。管理员可登记核对结果，只有确认失败且仍在有效期内的投递可以重试。工作者的尝试序号保护结果更新。请求查询时对账 Task
 已耗尽的记录。状态明细只展示脱敏目标、失败码与供应商回执。
+
+每次外部投递执行持有仅属于本次 `deliver` 的线程安全尝试跟踪器，不放在 Handler 字段。发送线程把每次账号启动的 `tx.execute`
+包进跟踪器的同步 `start` 方法，事务提交成功返回后才登记非空 attempt；提交失败或回滚时不登记，避免回滚后复用的序号被误判为本次执行所有。
+该同步锁只作用于本次执行的跟踪器，不跨执行共享；超时线程在进入事务、获取行锁前先读取一次已登记 attempt，不在持有行锁时等待 Java 锁。
+等待超时或中断先置无锁取消标志（`cancel()` 不加锁），再取消 Future。超时回写先判断 `SENDING` 归属，仅在本次执行启动的同一 attempt 仍为
+`SENDING` 时标记 `UNKNOWN`。若状态为 `RETRY_WAIT` 且 attempt 已偏离原始值，超时只保留原 Task 的重试信号，不再 finish/expire/start；只有
+`started == 0` 且状态与 attempt 均未偏离原始 `PENDING`/`RETRY_WAIT` 时才按原语义过期或补记 `PREPARATION_TIMEOUT`，已启动后不再补记准备超时。
+取消标志在行锁内以及 `start` 事务返回后、调用供应商前再次检查，避免延迟中断后继续发包、尝试后继账号或补记 deferred。任务开始前对 `SENDING` 的
+`WORKER_LOST` 接管规则保持不变。该隔离依赖端口行锁。2026-12-15 在 PostgreSQL 19 隔离库执行 11 个单元测试和 7 个 `GotoneDeliveryIT` 集成用例，覆盖同键同内容并发复用、
+同键不同内容拒绝、配置变更后旧快照保留及新修订渲染、Inbox 写后失败回滚、行锁竞争阻塞供应商调用、忽略中断的供应商在投递截止时间记为
+`UNKNOWN/DELIVERY_DEADLINE` 且迟到 `SENT` 被忽略、失联 Worker 由下次领取记为 `UNKNOWN/WORKER_LOST` 且旧执行成功回写被忽略。
+2026-12-15 在隔离 PostgreSQL 空库验证两个宿主装配：Boot `local` 使用本地 KMS/DFS，管理员登录并发布路由后由运营提交 IN_APP，
+投递达到 `SENT` 且 `inbox_message` 写入 1 条；NotificationCenter 使用本地 JWKS 与 RS256 管理员/服务令牌，管理员发布路由，
+SERVICE 令牌凭 `permissions` 的 `gotone:submit` 与 `gotone:status` 提交并查询至 `SENT`，`inbox_message` 写入 1 条。
+仍未覆盖真实外部供应商网络中断、多实例调度竞争及远程 CI。
 
 HTTP 渠道共享由 Spring 管理的传输客户端，按连接超时复用连接，以 1 MiB 为响应解析上限。
 请求和投递截止时间、供应商结果分类及重试仍由渠道与投递处理器管理。
