@@ -16,11 +16,15 @@ title: "Pay OAuth2 Server"
 | 业务身份 | SERVICE、MERCHANT_APP、MERCHANT |
 | 租户 | OAuth 不携带或强制 tenant_id |
 
-## 数据库和配置
+## 启动与配置
+
+应用工件为 `loadup-pay-oauth2-server`，HTTP 默认 8080，`local` profile 为 8089。配置 `AUTHSERVER_JDBC_*`、部署编号和固定 schema、`JWT_ISSUER_URI`、`AUTHSERVER_SIGNING_KEY` 与签名 KeyStore。先准备 OAuth 数据库及客户端注册，再启动依赖服务。 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-oauth2-server/src/main/resources/application.yml) · [本地配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-oauth2-server/src/main/resources/application-local.yml) · [KeyStore 与发布配置](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#oauth2-server-签名与客户端)
+
+## 数据库和客户端登记
 
 开启 `loadup.security.auth-server.enabled` 与 `loadup.security.oauth.persistence.enabled`。
 应用加载框架 OAuth、审计迁移及 Framework 的 Sequence 建表迁移；审计主键所需的号段表由组件迁移创建，应用不再维护自己的迁移。
-已有注册通过一次数据迁移保留密钥散列、scope、有效期，并移除旧 tenant 设置；新数据库需先显式创建客户端。
+新数据库先显式创建调用方的客户端注册。
 
 客户端管理通过 `OAuthClientManager`，以标准 `RegisteredClient` 作为授权字段模板。以下代码由受控的管理进程或管理适配器调用，**不要注册成应用启动回调或未经保护的 HTTP API**：
 
@@ -51,8 +55,6 @@ OAuthClientPolicy 是应用扩展点；Pay 策略验证 Pay 专有身份与授�
 
 禁用或凭证过期的客户端会从所有协议仓储查找中排除；每次签发还重新验证当前 enabled 状态、凭证版本、grant 和 scope。凭证轮换立即替换唯一有效 secret，没有宽限期，也没有 OpenBao KV 存取集成；KMS JWT 签名路径不变。修改授权、轮换或停用不能撤销已签发 JWT，它仍可验证至过期。
 
-应用仍使用 AUTHSERVER_JDBC_*、JWT_ISSUER_URI 和 AUTHSERVER_SIGNING_KEY 等部署变量；构建目标是 `loadup-pay-oauth2-server`。
-
 ## Admin 客户端管理适配器
 
 管理端点位于 `/api/internal/v1/oauth/clients/{registrationId}/{create|detail|authorization|disable|expiry|rotate}`。Admin 使用面向 OAuth server 的 SERVICE 令牌调用。
@@ -62,6 +64,7 @@ OAuth server 校验 `principal_type=SERVICE`、`sub=service_id=admin` 和对应�
 管理操作不自动重试。创建或轮换的响应若丢失，调用方无法判断明文凭证是否已交付；先查详情，再显式轮换并安全交付新凭证。创建和轮换响应设置 `Cache-Control: no-store`。轮换立即替换单一凭证，没有宽限窗口；既有 JWT 仍有效至过期。Admin BFF 的成功、失败和拒绝请求诊断为尽力记录，不取代 OAuth 数据库中成功变更的原子审计事件。
 
 Admin 部署凭证通过 OAuth 服务库预置。管理入口拒绝创建 Admin 身份以及修改既有 Admin 注册。
+本地部署验证（2026-12-15，OrbStack dev）：`/oauth2/token` 与 `/oauth2/jwks` 在不带 `X-Tenant-Code` 时均返回 200，商户令牌含 `MERCHANT_APP`、商户 ID 与目标受众，issuer 为集群内 HTTP 地址；外部 TLS 在 Gateway 终止，详见 [ROADMAP](../../ROADMAP.md)。
 设计见 [ARCHITECTURE.md](./#architecture)。
 
 ---
@@ -95,3 +98,7 @@ OAuth server 使用本地签名 JWKSource 验证发给自身的服务令牌。�
 Admin 通过只读 GET `/oauth2/jwks` 发布本地签名公钥，以便 OAuth server 验证管理令牌。网络策略只允许 admin 与 oauth2-server 这两个方向的内部访问边，不增加 OAuth server 公网入口。
 
 创建时尚无可锁定的行，因此在 PostgreSQL 事务内分别锁定 client ID 与注册 ID（按固定顺序的标识级 advisory lock），防止标准仓储 upsert 覆盖并发创建；唯一索引继续作为最终约束。修改已有记录使用行锁。这些锁只覆盖单次管理操作，不存在启动目录同步或全局注册锁。
+
+### 运行入口
+
+OAuth2 Server 通过内网提供令牌签发、JWKS 和 Admin 客户端管理接口。集群 Service 监听 TCP 8080，Gateway 未声明该服务的公开路由。发布时将数据库注册与签名 KeyStore 配齐，并确认资源端信任对应 issuer/JWKS。 [配置与启动](./#启动与配置) · [部署入站策略](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ARCHITECTURE.md#http-入站网络策略)

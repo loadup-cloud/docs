@@ -16,7 +16,7 @@ sidebar:
 
 以 `local` profile 运行 [`LimitCenterApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/java/io/github/loadup/limitcenter/LimitCenterApplication.java)，本地端口为 `8084`。本地参数见 [application-local.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/resources/application-local.yml)。部署时按 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/resources/application.yml) 提供 `LIMITCENTER_JDBC_URL`、数据库用户名和密码、部署代码与固定 schema。配置本服务服务令牌、签发 HMAC 执行许可所需的 `loadup.modules.limitcenter.permit` 属性 及到 Payment 的证据查询身份。
 
-打包或部署时按 [服务接入说明](../limitcenter/) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/CONFIGURATION.md)。
+打包或部署时按 [服务接入说明](../limitcenter/) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
 
 [本层架构](./#architecture) · [服务接入](../limitcenter/)
 

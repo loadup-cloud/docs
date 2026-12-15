@@ -6,6 +6,31 @@ title: "Pay Admin"
 
 Admin 是操作员控制台和后端代理（BFF），负责 UPMS 登录、权限与审计，并为商户、产品、合约和 OAuth 客户端管理提供管理 API。它不直接访问 merchantcenter、productcenter 或 OAuth server 数据库，也不复制这些服务的业务数据或客户端注册。
 
+## Admin 前端部署
+
+Pay Admin 使用一个镜像提供页面和 API。发布脚本在并列的 `loadup-admin` 仓库安装锁定依赖并执行 `pnpm run build`，再通过 Maven 把 `dist/` 放入 Admin JAR。前端位于其他路径时设置 `ADMIN_FRONTEND_DIR`。同一镜像可用于不同环境，浏览器通过 `/admin-config.json` 取得服务器的 `DEPLOYMENT_CODE`。
+
+从 Pay 仓库根目录执行发布。直接构建镜像时用 `scripts/build.py admin`。
+
+```sh
+APP_ENV=dev IMAGE_TAG=admin-console-dev-001 python3 scripts/up.py admin
+```
+
+首次发布先准备数据库、配置快照与 Admin 签名材料。开发库可从沙箱基础数据初始化账号、OAuth 注册和商户合约。 [配置发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md#发布) · [沙箱基础数据](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/sandbox/README.md)
+
+管理站点使用独立 HTTPS 域名，页面及 `/api/` 同源。OrbStack 管理域名为 `admin.k8s.orb.local`，收银台使用 `cashier.k8s.orb.local`。Spring Boot 为 `/trades` 等页面路径返回前端页面，API 保留自身的业务响应契约。 [管理域名与本地证书](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/README.md#orbstack-本地域名)
+
+修改前端时可通过 Vite 获取热更新。在一个终端转发 K8s 后端，在第二个终端从 `loadup-admin` 启动开发服务器。
+
+```sh
+kubectl --context orbstack -n loadup-pay port-forward svc/admin 18080:8080
+```
+
+```sh
+LOADUP_API_TARGET=http://127.0.0.1:18080 VITE_LOADUP_TENANT_CODE=local \
+  pnpm run dev --port 15173 --strictPort
+```
+
 ## OAuth 客户端管理
 
 下列路由均为 POST：
@@ -51,7 +76,9 @@ Admin 代理 realtime 的交易投影查询，下列路由均为 POST，所需�
 
 查询范围由服务端配置 `loadup.admin.trade.merchant-id`（环境变量 `REALTIME_MERCHANT_ID`）固定，Admin 覆盖请求中的收款商户，不接受客户端自报商户身份。Admin 不直连 realtime，而是通过 Gateway 的 `/api/realtime/trades`（`PAY_GATEWAY_BASE_URL`）访问，并用 Service Auth 获取令牌：注册 `realtime` 的 `service-id` 为 `trade-query`，令牌身份为 MERCHANT_APP，商户为同一配置值；OAuth 客户端 `trade-query.default.realtime` 需在 OAuth server 预置。`V20261208000000__trade_query_permissions.sql` 声明菜单与动作权限。
 
-2026-12-08 的支付宝全额退款结果已通过 Realtime 的商户查询验证。Admin 代理使用同一查询契约，管理端登录和权限链路另列验收。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
+## Payment 恢复运营
+
+`POST /api/admin/payment/recovery/tasks/{failed,detail,retry}` 提供失败任务列表、详情与重排。Admin 校验 UPMS 用户权限并向 Payment 传递已认证操作员身份，Payment 核对原任务、业务状态和重试回执。 [任务类型与请求字段](../payment/#失败恢复任务)
 
 ## UPMS、签名密钥与启动配置
 
@@ -59,7 +86,7 @@ Admin 直接依赖 UPMS infrastructure、web 和 authserver 装配。`AdminAppli
 
 Admin 使用本地 KMS binder 装载 PKCS12 keystore：路径由 `ADMIN_KEYSTORE_LOCATION` 指定，默认 `file:/var/run/loadup/secrets/admin.p12`；密码从 `KMS_KEYSTORE_PASSWORD` 环境变量读取。JWT 签名密钥名称由 `ADMIN_SIGNING_KEY` 指定，默认 `admin-jwt`，版本为 1。密钥文件及密码应由部署 Secret 安全挂载和注入。应用自身 OAuth2 协议端点关闭；公开的 `GET /oauth2/jwks` 仅用于提供 Admin 的公钥。
 
-主配置位于 `src/main/resources/application.yml`。运行需设置 `ADMIN_JDBC_URL`、`ADMIN_JDBC_USERNAME`、`ADMIN_JDBC_PASSWORD`、`DEPLOYMENT_CODE`、`DEPLOYMENT_DATABASE_SCHEMA`，以及按部署设置 `JWT_ISSUER_URI`、`JWT_AUDIENCE` 和 keystore 配置。默认 issuer 为 `http://admin:8080`，audience 为 `admin`；`/api/auth/login` 是安全配置中的公开登录入口。虚拟线程默认关闭，管理端点不会因本地配置自动开放。
+HTTP 默认 8080。运行需设置 `ADMIN_JDBC_URL`、`ADMIN_JDBC_USERNAME`、`ADMIN_JDBC_PASSWORD`、`DEPLOYMENT_CODE`、`DEPLOYMENT_DATABASE_SCHEMA`，以及按部署设置 `JWT_ISSUER_URI`、`JWT_AUDIENCE` 和 keystore 配置。默认 issuer 为 `http://admin:8080`，audience 为 `admin`；`/api/auth/login` 是安全配置中的公开登录入口。虚拟线程默认关闭。 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-admin/src/main/resources/application.yml) · [应用架构](./#architecture)
 
 ## 装配与验收状态
 
@@ -91,13 +118,17 @@ Admin 验证 UPMS 登录令牌和动作权限，随后向 OAuth server 获取目
 
 ### UPMS 和数据库
 
-POM 显式声明 UPMS infrastructure、web、authserver 与应用层组件。AdminApplication 限定自身包扫描，Boot imports 发现 UPMS persistence、app、web、authserver 自动配置。Admin 使用自有 JDBC 数据源；Flyway 仅扫描 Admin、UPMS 和 Audit 三组迁移目录。应用不扫描 merchantcenter/productcenter 包，也不访问它们的表。
+POM 显式声明 UPMS infrastructure、web、authserver 与应用层组件。AdminApplication 限定自身包扫描，Boot imports 发现 UPMS persistence、app、web、authserver 自动配置。Admin 使用自有 JDBC 数据源；Flyway 显式加载 Admin、UPMS、Audit 与 Framework Sequence 迁移。应用不扫描 merchantcenter/productcenter 包，也不访问它们的表。
 
 `UpmsAssemblyTest` 以 `ImportCandidates` 检查自动配置发现，并以 `ApplicationContextRunner` 组合 UPMS persistence/app/web/authserver 配置；夹具使用模拟 JDBC 与 Mapper，并关闭协议端点。该测试不等于真实登录或生产数据库迁移验收。
 
 ### KMS 与 JWT
 
 Admin 通过本地 KMS，从独立的 `admin-files-<SECRET_VERSION>` 读取 `admin.p12`，使用本地 JWKSource 签发和验证 UPMS 登录令牌。Admin 的密钥和密码单独管理，OAuth server 使用自己的密钥。
+
+### 页面和恢复运营
+
+同一 Admin 进程提供已打包的 SPA 与后端 API。页面入口由 `AdminUiController` 转发给前端，`/admin-config.json` 发布部署编号。业务请求由 UPMS 权限控制。Payment 恢复运营通过 BFF 传递动作 scope 与已认证操作员身份，由 Payment 保存业务重试及审计。 [页面部署](./#admin-前端部署) · [恢复运营](./#payment-恢复运营)
 
 ### BFF 调用序列
 

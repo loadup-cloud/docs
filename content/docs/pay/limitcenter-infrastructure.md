@@ -18,6 +18,19 @@ sidebar:
 
 [本层架构](./#architecture) · [服务接入](../limitcenter/)
 
+## 测试边界
+
+`LimitRefundPersistenceIT` 使用独立 PostgreSQL 19 Testcontainers、真实 Flyway 与 `JdbcTransactionManager`，通过真实
+`LimitRefundService`、`LimitTransactions`、JDBC Gateway 及 MapStruct 转换器验证退款额度恢复。数据库预置 gate、已确认
+reservation、原窗口 amount/count bucket、reservation item 与 CONFIRM 收据；策略和调用身份使用固定测试桩。测试覆盖累计
+退款差额恢复、次数仅在全额退款时恢复一次、迟到较低累计不回退、重复命令返回原 ACK、同退款 ID 变更证据冲突，以及回执落库后
+异常触发时桶、item 与回执的整体回滚和重试单次恢复。ACK 断言对齐 Acquire `RefundBusinessTaskConfiguration` 核对
+`operationId`、`paymentId`、`refundId`、`refundVersion`、`businessEventId`、`refundEvidenceId`、
+`cumulativePaymentRefundedMinor` 与 `verifiedPaymentRefundVersion`。第三个场景通过 `LimitRefundGateway` 装饰器仅在最初两次
+事务外查询无回执时用带超时 `CyclicBarrier(2)` 同步两个独立线程，事务内绝不等待，验证同一全额退款并发双投递返回相等的
+RESTORED ACK，收据业务键唯一，桶与 item 只变更一次并核对行版本。断言均按键读取真实数据库行，不模拟被测写入；测试直接调用
+`LimitRefundService`，不覆盖 HTTP 适配、令牌解析、网络重试及 Acquire 任务调度等非服务内边界。
+
 ---
 
 <a id="architecture"></a>

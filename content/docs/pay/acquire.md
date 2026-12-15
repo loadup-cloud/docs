@@ -20,11 +20,11 @@ title: "Acquire 收单订单"
 | `ACQUIRE_PAYMENT_RECOVERY_POLL_DELAY_SECONDS`、`ACQUIRE_ORDER_CLOSE_POLL_DELAY_SECONDS` | 付款恢复、关单续办间隔，默认 30 秒 |
 | `ACQUIRE_TASK_*` | Task 批量、重试和租约参数；轮询使用 loadup.task.poll-interval |
 
-HTTP 客户端按 productcenter/payment/realtime 命名，默认 `http://<app>:8080`，local profile 覆盖 localhost 端口。业务表、组件快照及任务使用本应用数据源；业务迁移只选择 `db/migration/pay/postgresql/acquire`，Task 和 Sequence 表由 Framework 组件迁移创建。部署流程及脚本限制见 [路线图](https://github.com/loadup-cloud/loadup-pay/blob/main/ROADMAP.md) 和 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/CONFIGURATION.md)。
+HTTP 客户端按 productcenter、payment、realtime、limitcenter 和 payment-callback 命名，默认 `http://<app>:8080`，local profile 覆盖 localhost 端口；各具名客户端超时和连接池受 [HTTP 静态预算](../#http-静态预算) 校验。业务表、组件快照及任务使用本应用数据源；业务迁移只选择 `db/migration/pay/postgresql/acquire`，Task 和 Sequence 表由 Framework 组件迁移创建。[部署流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
 
 ## API 与身份
 
-AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 productcenter 的原 JWT 由 infrastructure 的 DelegatedCredentialResolver 逐请求从当前已认证上下文解析，不保存到 Actor，不缓存或回退为 SERVICE 凭证。主体、商户绑定、权限与幂等规则不变；本地缺身份/凭证仍拒绝，远端认证失败仍按依赖故障处理。实现和未运行的回归清单见[阶段 1A](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE1A_IMPLEMENTATION.md)。
+AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 productcenter 的原 JWT 由 infrastructure 的 DelegatedCredentialResolver 逐请求从当前已认证上下文解析，不保存到 Actor，不缓存或回退为 SERVICE 凭证。本地缺身份或凭证时拒绝请求，远端认证失败按依赖故障处理。 [身份与同步委托](./#身份与同步委托)
 
 以下均为 POST JSON；业务响应使用 SuccessResponse/FailureResponse，分页使用 PageResponse。完整 Command/Query/DTO 以 client 契约为准。
 
@@ -61,7 +61,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 `amountMinor` 为人民币分。受理响应含 `refundRequestId`、业务状态和已退金额，提交后可按退款主单 ID 或商户退款号查询最终结果。 [Realtime 查询说明](../realtime/#退款查询)
 
-把支付宝 `notify_url` 配到公网 `/api/acquire/channel-callbacks/{endpointRef}`。支持独立退款通知的渠道使用同一路径加 `/refund`。Acquire 转发原始通知并回传渠道 ACK，后续由 Payment 的结果投递更新订单或退款单。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/CONFIGURATION.md#退款与渠道回调授权)
+把支付宝 `notify_url` 配到公网 `/api/acquire/channel-callbacks/{endpointRef}`。支持独立退款通知的渠道使用同一路径加 `/refund`。Acquire 通过具名 `payment-callback` 客户端转发原始通知并回传渠道 ACK，传输超时或断连返回 502 而不制造成功 ACK；后续由 Payment 的结果投递更新订单或退款单。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#退款与渠道回调授权)
 
 ## 托管收银台与通知
 
@@ -73,9 +73,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 跨主体订单访问、跨设备会话恢复、超原窗口强行补发和无证据释放未知付款占用均受限。首次输入准备在途、地址变化恢复、目标引用发布前验证、紧急吊销与迁移和历史密钥保留仍需完善。
 
-2026-12-08 支付宝沙箱 ¥1.00 订单经有效渠道回调变为 `PAID`，同单全额退款后业务主单为 `SUCCEEDED`，已退 100 分，预占与可退余额均为 0 分。退款原请求重放、同号改金额拒绝、超额拒绝和无效签名拒绝均已验证。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
-
-并发多笔部分退款、其他渠道和商户通知签收仍需分别运行验收。 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-infrastructure/src/test/README.md) · [部署验收](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ACCEPTANCE.md)
+并发多笔部分退款、其他渠道和商户通知签收仍需分别运行验收。 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-infrastructure/src/test/README.md) · [发布验证](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md#发布验证)
 
 ## 子模块入口
 
@@ -93,7 +91,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 <a id="architecture"></a>
 ## 设计与实现
 
-阶段 0 的[当前时序与契约登记](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE0_FLOWS.md)覆盖 A0/A1、A2/A3 和关单。当前未定位 A0 INIT 的专用后台扫描器，不能把已有 allocation/关单恢复任务描述成所有创单断点均自动续办；原调用方仍可按稳定意图重入。阶段 0 例外 E04 已按[1A 实施记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE1A_IMPLEMENTATION.md)调整源码，1B/1C 尚未实施；构建与测试未运行。
+Acquire 管理订单、收银台会话、付款金额占用、退款业务主单、可退余额和商户通知。提交付款意图后，由 Payment 生成付款及渠道退款执行证据。 [应用接入](./)
 
 ### 身份与同步委托
 
@@ -198,9 +196,7 @@ capability 限原订单摘要、本会话付款及进度/恢复，逐次校验 t
 3. 任务将固定分配交给 Payment。Acquire 收到执行结果后在原订单锁内复核归属、金额、币种、执行 ID 和版本。成功结转预占为已退，明确失败释放预占，未知结果继续占用。原订单的 `PAID` 和原始已付金额保留。
 4. Acquire 根据各笔分配推导主单状态，发布退款主单、分配与汇总快照。成功退款按原条款计算费用基数并登记额度恢复任务，终态产生对应的商户通知。
 
-持久任务分别使用 `pay.acquire.refund.dispatch.v1`、`pay.acquire.refund.project.v1` 和 `pay.acquire.refund.limit.v1`。额度恢复命令携带已提交的累计退款证据。 [LimitCenter 恢复规则](../limitcenter/#成功退款恢复与权威事实)
-
-2026-12-08 沙箱验证了真实回调引发的自动落账与可退额度建立，以及同单全额退款后的余额结转。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
+持久任务分别使用 `pay.acquire.refund.dispatch.v1`、`pay.acquire.refund.project.v1` 和 `pay.acquire.refund.limit.v1`。额度恢复命令携带已提交的累计退款证据。 [LimitCenter 恢复规则](../limitcenter/#成功退款恢复与权威事实)。2026-12-15 本地 OrbStack 双 Pod 演练以 `ACQUIRE_TASK_LEASE=PT3S` 和 Payment 表锁阻塞验证 `dispatch` 租约到期接管：旧领取完成被拒（旧 Pod `lease_lost=1`），新领取完成并删除任务，Payment 退款执行单与模拟器提交各一次；演练后恢复单副本与默认配置。未覆盖多节点、真实进程冻结、其余任务类型及额度实际归还。
 
 ### 事件边界
 

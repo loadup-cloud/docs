@@ -19,29 +19,23 @@ Payment 拥有付款、attempt、渠道退款执行、渠道绑定和路由事�
 启动工件为 `loadup-pay-payment-bootstrap`。数据库连接使用 `PAYMENT_JDBC_URL`、`PAYMENT_JDBC_USERNAME` 和
 `PAYMENT_JDBC_PASSWORD`。资源端使用 `JWT_ISSUER_URI` 和 `JWT_JWK_SET_URI`，入站 audience 为应用名 `payment`。
 
-- HTTP 默认 8080；消费者普通读取 3 秒、零自动重试，账单下载单独配置较长超时。
+- HTTP 默认 8080，`local` profile 为 8081。消费者普通读取 3 秒，账单下载使用独立超时和响应大小上限。 [本地配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application-local.yml)
 - 向 acquire、realtime、limitcenter 调用分别配置可信租户、服务身份、目标 audience，并通过共享 OAuth2 客户端获取服务令牌，详见 bootstrap 的 `application.yml`。
 - 安全输入使用独立的 PKCS12 AES 密钥和单独配置的指纹键。Payment 启动时验证输入密钥的加解密能力。部署方式见 [Payment 密钥库](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#payment-安全输入密钥库)。
 - Local Scheduler 默认每 30 秒扫描，Task 默认批量 100、最大 5 次、租约 5 分钟、失败重试间隔 1 分钟。业务正常轮询与 native 失败重试有不同语义。
 - 恢复 Bulkhead 按进程/渠道共享，默认并发 16、等待 0；首提不纳入恢复预算。
 - 异常库存采样默认关闭，通过 `PAYMENT_RECOVERY_INVENTORY_ENABLED` 和可信租户范围显式启用。
-- `METRICS_ENABLED` 默认 false；监控部署见 [deploy](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
+- `METRICS_ENABLED` 默认 false。 [指标采集](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)
 
-完整参数及默认值以 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 为准。当前迁移位于 payment-infrastructure；共享组件迁移随实际依赖装配。
+完整参数及默认值以 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 为准。Payment 业务迁移位于 payment-infrastructure，Task 和 Sequence 迁移由 Framework 提供。 [部署流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
 
 ## 验证边界
 
-2026-12-08 支付宝沙箱通知经 Acquire 转发。补齐回调绑定后重放原签名报文，Payment 完成验签和原交易查证，记录 `CALLBACK / APPLIED` 并返回 `HTTP 200 success`。同单 ¥1.00 原路退款经签名主动查单确认 `REFUND_SUCCESS`，终态回传 Acquire。公网网关对旧 Payment 退款路径及 Payment 内部执行路径返回 404。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
-
-实际部署时须配置渠道回调端点和冻结绑定。退款的未知结果由恢复任务继续查证，待明确终态后再由 Acquire 结转业务余额。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/CONFIGURATION.md#退款与渠道回调授权)
+实际部署时须配置渠道回调端点和冻结绑定。退款的未知结果由恢复任务继续查证，待明确终态后再由 Acquire 结转业务余额。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#退款与渠道回调授权)
 
 ## 应用间 HTTP
 
-payment 全部 19 个提供操作与 acquire/realtime/limitcenter 出站调用均使用 HTTP。
-ACQUIRE、REALTIME、LIMITCENTER 目标按应用名默认 http://<app>:8080，本地 profile 使用 localhost 8082/8086/8084；仅特殊地址单独配置。
-原事务、幂等、未知结果恢复与错误白名单保留，逐次传递目标受众的服务凭证。
-capture 明细使用平面 PageResponse；statement 字节经 JSON Base64 传输，消费方保留独立 60s/32 MiB 有界组。
-原 Wire 检查已移至 DTO/协议无关 client.support，全部协议生成和 Dubbo/Nacos 装配已删除。源码与运行验收见 [总体架构](../#architecture)。
+出站调用按目标应用名使用 `http://<app>:8080`，本地 profile 覆盖为 Acquire 8082、Realtime 8086、LimitCenter 8084。调用使用目标受众的 SERVICE JWT，保留业务幂等和未知结果恢复边界。capture 明细返回平面 PageResponse，账单使用 JSON Base64 和单独的 60s / 32 MiB 读取配置。 [总体架构](../#应用间-http)
 
 渠道回调 Controller 通过 `ProtocolResponse` 保留原生正文、内容类型和 HTTP 状态。Payment 按渠道协议验签，提交结果后返回 ACK。
 
@@ -73,14 +67,13 @@ UPMS 用户通过 Admin 的 `POST /api/admin/payment/recovery/tasks/failed` 查�
 
 ### 受理执行和交付边界
 
-当前[付款与退款时序](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE0_FLOWS.md)以源码为基线：accept 只提交付款、门禁、恢复任务与快照，不同步扣款；原恢复任务创建 attempt、在事务外获取额度许可，以 Y2 的唯一 ticket 进行首次提交，再由 Y3 应用可信观察。SUBMITTING 后的恢复沿原请求查询/关闭，超时不构成未收款证明。H5 交互动作本身不产生成功事实。
+accept 提交付款、门禁、恢复任务与快照，由后台恢复任务发起渠道扣款。原恢复任务创建 attempt、在事务外获取额度许可，以 Y2 的唯一 ticket 进行首次提交，再由 Y3 应用可信观察。SUBMITTING 后的恢复沿原请求查询/关闭，超时不构成未收款证明。H5 交互动作本身不产生成功事实。
 
 发起风控咨询前在原 attempt 持久化咨询标记，以 attempt ID 作为下游幂等键。远程决定返回后先保存决定，再准备额度。关单保留咨询标记与已知决定，风控结果投递用原键恢复仍未记录的决定。风控提供方须对同一咨询键的并发和重试返回同一决定与引用。
 
 渠道成功时间保留原精度。整秒成功结果可以与微秒级受理时间处在同一秒，快照、资金证据与交易投影遵守同一规则。
 
-付款终态、acquire 落账、limit 结算、费用/退款通知与 realtime 投影分别有独立完成条件。阶段 3 已将新业务事实类型与目标 Task 路由分开，付款/退款事实经本地订阅配置分发；完整付款证据路径已替代满足条件的远端回查，退款最新累计读取与旧冻结载荷查证保留。阶段 0 的[现状例外](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE0_BASELINE.md)保留历史含义，当前边界及待运行证据门禁见[阶段 3 记录](https://github.com/loadup-cloud/loadup-pay/blob/8716553a732dca1fda5e60f65ba822658b85d9e1/design/PHASE3_IMPLEMENTATION.md)，运行验收尚未完成。本文不以目标 ACK 代替资金证据或商户送达。
-
+付款终态、Acquire 落账、LimitCenter 结算、退款通知与 Realtime 投影各有独立完成条件。付款与退款业务事实由本地订阅配置分发。完整付款证据可用于支持该类型的终态消费，退款最新累计读取与旧冻结载荷查证继续按消费端规则处理。
 
 ### 从受理到结果交付
 
@@ -127,6 +120,24 @@ Acquire 按 FIFO 预占并发送退款分配。Payment 按分配 ID 受理一笔
 
 配置修改只影响之后登记的后继，不重写既有 executeAt。
 所有时间沿用系统本地时区，数据库业务时间为 timestamp(6) without time zone；不更改机器时区或绝对协议时间。
+
+### 恢复任务租约复核边界
+
+付款与退款恢复 handler 在入口重新读取任务最新快照，通过 `RecoveryTaskProtocol.requireClaim` 复核身份、状态、attempts、nextExecuteAt 与 leaseUntil；快照缺失报 SNAPSHOT_INVALID，租约失效或已被接管报 INVALID_STATE 并原样抛出。
+
+两次本地写事务均按业务行 -> 游标 -> 当前代与任务快照复核 -> 队列行加锁的顺序执行：先锁业务行和游标，确认游标仍为当前代（过代直接返回 SKIPPED）且任务快照复核通过，再调用 Framework `TaskLeaseGuard.lock()` 锁队列行，核验原 claim token 与数据库时间下的租约。终态分支、游标更新与后继登记都在该持锁事务内完成，失败整体回滚；guard 加锁或复核失败不视为成功 ACK，不写游标、不提交后继，异常原样传出。
+
+队列锁只覆盖上述短本地写事务，不跨渠道调用持锁；两次事务之间的 `execution.progress` 在事务和队列锁外执行，框架也不会自动续租。原生 ACK 另行校验 claim token；应用层复核不替代该保护，金融幂等仍由领域保障。`PaymentResultPersistenceIT` 覆盖付款过期重领、旧令牌和迟到结果。`RefundRecoveryHandlerPersistenceIT` 使用 PostgreSQL 和渠道桩验证退款丢响应或结果事务回滚后，接管者沿原退款号查证且不重复提交。
+
+#### 本地部署演练记录（2026-12-15）
+
+环境为 OrbStack `orbstack` / `loadup-pay`，Pay `52a98d1c`，应用镜像 `a02-drill-20261215-1`，本地回环支付宝模拟器；通过网关 `cashier.k8s.orb.local` 以 CA 校验创建订单、付款、退款并投递签名回调。
+
+- **F07 旧进程重启恢复（人工运营重试）**：订单 `...00005`、退款请求 `...00032`、分配 `...00033`、Payment `refund_order ...10011`，渠道退款号 `55e4100e2554e79682049cd82481a389`。模拟器丢弃首次退款响应后终止 Payment Pod；新 Pod 沿原退款号先进入 UNKNOWN，不重复提交渠道。自动恢复因本地模拟器当时未实现 `alipay.trade.fastpay.refund.query` 耗尽尝试，补齐模拟器后通过 Payment 运营重试接口（`requestKey=f07drillca04aaa9bdfb19ff`）完成查证，状态 UNKNOWN→SUCCEEDED，模拟器退款提交计数为 1，Acquire/Realtime 终态一致。LimitCenter 回执为 `NO_ACTION`（本地 `alipay-sandbox-limits` 策略为 `NO_RESTORE`），未验证实际额度归还；遗留一条 F07 前序 `pay.payment.collection.progress` FAILED 任务 `...00014.1`。
+- **F08 多 Pod 接管（租约到期）**：临时将 Acquire 扩到 2 副本并以 `ACQUIRE_TASK_LEASE=PT3S` 发布，持有 `payment.refund_order` 表级 `ExclusiveLock` 使 `pay.acquire.refund.dispatch.v1` 的 Payment 受理调用阻塞。订单 `...30002`、退款请求 `...40012`、分配 `...40013`、任务 `...40021`；首副本领取 attempt=1/lease 至 `17:19:01.927`，租约到期后第二副本 `17:19:02.383` 领取 attempt=2，两副本均阻塞。`17:19:02.542` 释放锁后，旧领取的完成被 claim token 围栏拒绝（旧 Pod 指标 `outcome="lease_lost"` 计 1），新领取完成并删除任务；最终退款请求 SUCCEEDED/100，Payment `refund_order ...20091` 唯一、模拟器退款提交计数 1、Realtime 投影版本 3，LimitCenter 回执 `NO_ACTION`（`NO_RESTORE`）。演练后恢复 Acquire 1 副本、`livenessProbe.failureThreshold=3` 并移除临时租约覆盖。
+- **前一轮多 Pod 重试接管（对照）**：订单 `...20007`、退款请求 `...20015`、分配 `...20016`；第一副本的 Payment 调用在表锁上触发 8s 读超时失败并退避重投，第二副本接管成功。该轮验证了失败重调度与单次副作用，但未覆盖租约到期旧确认竞争，故不计为 F08 租约到期场景。
+
+未覆盖：同一集群多节点/节点故障与排空、自动渠道恢复（不依赖运营重试）、LimitCenter `RESTORE` 策略的实际额度归还、OS 级暂停/冻结旧 JVM 进程后恢复（本轮以表锁阻塞 HTTP 调用让旧 handler 跨过租约到期，确认旧领取完成被拒，未验证进程冻结）、完整 F01–F09 与告警送达。本地 NotificationCenter 因既有 schema 漂移处于 CrashLoopBackOff，本次未清库，商户通知链路未验证。
 
 ### 失败重试与资金事实
 
@@ -178,12 +189,11 @@ RecoveryExecutionMetrics 使用共享 MeterRegistry，不建立私有 SimpleMete
 指标写入的常规 RuntimeException 不覆盖原业务异常，诊断只含固定 kind/outcome 与异常类型；不据指标改写资金或重试。
 这些指标是调用流量、耗时及本进程在途量，不是 UNKNOWN 库存、最老年龄、真实 held 金额、FAILED 任务存量或 Task 新鲜度的替代品。
 
-
 ### 存量观测与升级查证
 
 库存分为 UNKNOWN 付款、UNKNOWN 子退款和待查证的 CLOSING 付款。进入 CLOSING 保留首次未知时间，此前没有 UNKNOWN 记录时从关单开始计时。运营列表返回当前状态，指标以 `payment_closing` 标识关单库存。金额为名义金额。采样由后台定期执行，不在 Prometheus scrape 时查库。当前适配通过参数化 Spring JDBC 聚合；以首次 UNKNOWN 时间判断 REVIEW/URGENT，缺失、过期或未初始化库存不能伪装为零。
 
-配置入口为 `loadup.modules.payment.recovery-inventory` 与 `recovery-escalation`，默认库存采样关闭，启用时必须限定可信租户。只读查证和原 FAILED 任务重试不允许人工注入成功事实。详见 [模块接入](./) 与 [监控部署](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
+配置入口为 `loadup.modules.payment.recovery-inventory` 与 `recovery-escalation`，默认库存采样关闭，启用时必须限定可信租户。只读查证和原 FAILED 任务重试不允许人工注入成功事实。详见 [模块接入](./) 与 [观测栈](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)。
 
 ### 支付宝 H5 动作与关闭
 
@@ -197,8 +207,6 @@ Y3。Y3 失败后的原任务优先应用旧确认，避免把随后模糊的 CL
 约束保持；真实关闭回复丢失、确认写前崩溃和数据库独立提交需运行验收。
 
 ### 待验收
-
-2026-12-08 已验证支付宝 H5 付款回调签名、原交易查证、原生 ACK，以及 ¥1.00 全额退款的签名查单和终态投递。回调首次因实例缺少已发布绑定的端点配置返回 400，补齐后重放原签名通知通过。 [沙箱验收记录](https://github.com/loadup-cloud/loadup-pay/blob/main/design/ACQUIRE_TRANSACTION_ENTRY_IMPLEMENTATION.md#8-支付宝沙箱验收记录)
 
 其他渠道回调、并发回滚、原任务租约交错、密钥轮换和恢复告警仍需独立场景验证。 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-infrastructure/src/test/README.md)
 

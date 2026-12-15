@@ -16,7 +16,7 @@ sidebar:
 
 以 `local` profile 运行 [`PaymentApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/java/io/github/loadup/payment/PaymentApplication.java)，本地端口为 `8081`。本地参数见 [application-local.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application-local.yml)。部署时按 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 提供 `PAYMENT_JDBC_URL`、数据库用户名和密码、部署代码与固定 schema。按业务启用渠道 profile，配置渠道身份材料与依赖方地址。服务使用自身数据库 schema 中的业务与任务表。
 
-打包或部署时按 [服务接入说明](../payment/) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/CONFIGURATION.md)。
+打包或部署时按 [服务接入说明](../payment/) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
 
 [本层架构](./#architecture) · [服务接入](../payment/)
 
