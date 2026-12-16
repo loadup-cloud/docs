@@ -207,6 +207,12 @@ mvnd clean test -pl loadup-components/integration/loadup-components-http -am \
 
 签名、大小限制、超时及失败传播需运行验收，设计见 [ARCHITECTURE.md](./#architecture)。
 
+`HttpTemplateLatencyProbeTest` 默认关闭，供本地复现正常与单连接池饱和延迟：在模块或 Framework 根目录使用
+`-Dloadup.latency.probe=true -Dtest=HttpTemplateLatencyProbeTest -Dsurefire.failIfNoSpecifiedTests=false test` 运行。
+探针以单线程 300 次请求回环 `/fast`，再以 8 个虚拟线程共 320 次请求单连接访问延迟 15ms 的 `/delayed`，输出 p50/p95/p99/max。
+2026-12-16 本地回环结果：正常 300/300 成功（p50 514µs、p95 764µs、p99 1270µs、max 3686µs），饱和 320/320 成功
+（p50 151803µs、p95 159277µs、p99 160947µs、max 162143µs）。这是本机回环基线，不代表部署环境、多节点链路或真实网络 P99，也不构成延迟 SLO。
+
 ## 统一指标
 
 使用消费工程提供的 Micrometer `MeterRegistry`，`loadup.http.calls` 的 outcome 统一为 success/failure；非 2xx 与传输失败均计为
