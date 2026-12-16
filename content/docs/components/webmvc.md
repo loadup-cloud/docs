@@ -84,6 +84,8 @@ Micrometer snapshot 不会传播 ScopedValue。
 可继续向其他内部服务传递；ASYNC/ERROR 复用请求属性，若已过期返回 503 与 `HTTP_DEADLINE_EXCEEDED`。该过滤器不替代
 容器、连接池或业务预算，只统一跨进程预算解析和传递契约。
 
+`CallDeadlinePropagationTest` 除同进程回环外，还启动独立子 JVM 的真实 Servlet 服务：内部客户端通过 `withDeadline` 调用后，下游绑定的剩余预算不超过上游预算；外部客户端不向下游传递截止时间头，下游不绑定。该验证覆盖 Framework 进程间 HTTP 契约，不代表具体应用部署或多节点链路已验证。
+
 ## 失败响应契约
 
 `/api` 下的 CommonException 保留 ResultCode，并返回 HTTP 200 的 FailureResponse（result、data）；输入绑定和 Validation 错误返回
