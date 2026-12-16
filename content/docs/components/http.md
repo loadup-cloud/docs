@@ -143,8 +143,9 @@ HTTP 非 2xx（含 3xx）抛出安全的 HttpCallException，不暴露原响应�
 其执行槽保留到工作实际结束。
 
 声明式 Service Client 调用可将一组同步调用包在 `http.withDeadline(Duration, Supplier)` 中，预算基于
-`System.nanoTime()`，覆盖服务代理调用、凭证获取、连接池等待、发送及完整响应读取；预算耗尽后取消当前请求，
-嵌套调用取最早截止时间。该预算不包含外层业务处理及调用后的本地提交，后台任务仍需为提交预留时间并保证预算小于剩余租约。
+`System.nanoTime()`，覆盖服务代理调用、凭证获取、连接池等待、发送及完整响应读取；等待连接时取剩余预算与客户端
+`acquire-timeout` 的较小值，池饱和仍按配置等待时间失败并记录 `loadup.http.pool.acquire` 的 timeout/interrupted 结果；
+预算耗尽后取消当前请求，嵌套调用取最早截止时间。该预算不包含外层业务处理及调用后的本地提交，后台任务仍需为提交预留时间并保证预算小于剩余租约。
 
 `HttpServiceClientsTest` 覆盖泛型 JSON、服务凭证与委托凭证隔离、目标校验、大小上限、超时、私网策略、无自动重试和重定向，以及配置刷新和关闭。
 
@@ -346,7 +347,8 @@ HttpTemplate.serviceClient 提供标准接口代理；内部仍由 HttpServicePr
 
 调用方可用 `HttpTemplate.withDeadline` 为当前线程发起的同步 Service Client 调用绑定基于 `System.nanoTime()` 的总预算，
 嵌套预算取最早截止时间。每次代理调用通过现有交换截止机制执行，预算覆盖代理调用、凭证解析、连接池等待和完整响应读取，
-超时取消在途请求且不自动重试；外层业务处理与调用后的本地提交不在预算内。
+等待连接时取剩余预算与客户端 `acquire-timeout` 的较小值，池饱和仍按配置等待时间失败并记录 `loadup.http.pool.acquire`
+的 timeout/interrupted 结果；超时取消在途请求且不自动重试；外层业务处理与调用后的本地提交不在预算内。
 
 ### 应用名约定与隐式客户端
 
