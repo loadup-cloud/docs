@@ -278,7 +278,7 @@ Acquire 的同步 Payment 客户端 `PaymentAcceptanceHttpClient` 每次调用�
 
 `PaymentRecoveryServiceTest`、`RefundRecoveryServiceTest` 使用固定时钟和 mock 调用截止作用域验证付款与退款恢复的进度查证在两次本地事务之间以权威任务剩余租约扣除 250ms 提交预留为预算执行，剩余租约不足时跳过查证并保留可重试游标；`PaymentCaptureServiceTest` 验证对账采集源读取预算取剩余租约扣除提交预留与政策读取超时的较小值，剩余租约不足时不读取源；`PaymentRiskOutcomeDeliveryTest` 验证风控查证与结果确认共享一次剩余租约预算，缺失或不足租约时不调用风控网关。该验证不代表真实租约过期、多 Pod 接管、网络抖动或端到端 P99 deadline 已验证。
 
-`OrderAdmissionHttpClientTest` 与 `CustomerEligibilityHttpLookupTest` 使用 mock `HttpTemplate` 验证同步准入链调用方总预算：Acquire → ProductCenter 为 6s，ProductCenter → MerchantCenter 为 4s，截止时间异常或预算耗尽映射为依赖不可用且不继续调用下游；`PaymentAcceptanceHttpClientTest` 验证 Acquire → Payment 每次调用绑定 8s 总预算、预算耗尽映射依赖不可用且保留白名单业务码，并通过本地回环验证单连接池饱和时在配置 `acquire-timeout` 内失败并记录框架池等待超时指标；Payment 的 `HttpOutboundCallDeadlineTest` 验证应用端口将预算转发至 `HttpTemplate.withDeadline` 并保留其预算校验。该验证不代表跨进程 deadline 传播、真实网络抖动或端到端 P99 deadline 已验证。
+`OrderAdmissionHttpClientTest` 与 `CustomerEligibilityHttpLookupTest` 使用 mock `HttpTemplate` 验证同步准入链调用方总预算：Acquire → ProductCenter 为 6s，ProductCenter → MerchantCenter 为 4s，截止时间异常或预算耗尽映射为依赖不可用且不继续调用下游；`PaymentAcceptanceHttpClientTest` 验证 Acquire → Payment 每次调用绑定 8s 总预算、预算耗尽映射依赖不可用且保留白名单业务码，并通过本地回环验证单连接池饱和时在配置 `acquire-timeout` 内失败并记录框架池等待超时指标；Payment 的 `HttpOutboundCallDeadlineTest` 验证应用端口将预算转发至 `HttpTemplate.withDeadline` 并保留其预算校验。框架已提供 `X-Loadup-Deadline-Ms` 跨进程传播与 `CallDeadlineFilter`，并由内嵌 Servlet 与回环测试覆盖；本仓库仍不代表多进程真实网络抖动、渠道验签或端到端 P99 deadline 已验证。
 
 ### PostgreSQL 与事务
 

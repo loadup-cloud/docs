@@ -49,6 +49,12 @@ tenant 概念。
 ExecutionContext/ScopedValue。WebMVC 请求校验、内部命名 HTTP 客户端和非数据库资源命名空间按需读取该常量；业务用例和
 领域模型不依赖它选择数据。
 
+## 调用截止时间上下文
+
+`io.github.loadup.components.runtime.deadline.DeadlineContext` 用 JDK 25 ScopedValue 绑定基于 `System.nanoTime()` 的单调
+截止时间，供 HTTP 客户端和服务端过滤器共享。头名为 `X-Loadup-Deadline-Ms`，值限定为 1 至 86400000 毫秒正整数。
+嵌套调用取最早截止时间，返回或异常后自动恢复；预算耗尽的剩余毫秒为 0。该类型不是业务身份或租户上下文。
+
 ---
 
 <a id="architecture"></a>

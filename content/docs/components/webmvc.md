@@ -76,6 +76,14 @@ DTO，不能替代数据库加密。避免先用全局 Mapper 将 DTO 变成字�
 FilterChain。本组件不从外部请求自动绑定租户/用户。异步任务使用 Observability 的业务 TaskDecorator 或显式 wrap；只有标准
 Micrometer snapshot 不会传播 ScopedValue。
 
+## 跨进程调用截止时间
+
+`CallDeadlineFilter` 以 `Ordered.HIGHEST_PRECEDENCE + 6` 注册到 `/*`，支持 REQUEST/ASYNC/ERROR 分派。REQUEST 解析单值
+`X-Loadup-Deadline-Ms`，仅接受 1 至 86400000 的正整数毫秒；缺失时不绑定。格式非法、重复或多值返回 400 与
+`HTTP_DEADLINE_INVALID`，不进入业务链。合法值通过 runtime 的 `DeadlineContext` 绑定本次请求链，下游 `HttpTemplate`
+可继续向其他内部服务传递；ASYNC/ERROR 复用请求属性，若已过期返回 503 与 `HTTP_DEADLINE_EXCEEDED`。该过滤器不替代
+容器、连接池或业务预算，只统一跨进程预算解析和传递契约。
+
 ## 失败响应契约
 
 `/api` 下的 CommonException 保留 ResultCode，并返回 HTTP 200 的 FailureResponse（result、data）；输入绑定和 Validation 错误返回
