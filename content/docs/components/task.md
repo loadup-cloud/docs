@@ -220,6 +220,7 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
 
 GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务先调用 guard.lock()，使用同一数据源锁定当前队列行并检查令牌和数据库时钟。令牌不公开，校验失败回滚。本机制不提供自动续租。
+手动 claim 调用方可在自己的同数据源可写事务中直接调用 `JdbcTaskRepository.requireOwner(Claim)` 复用同一 lease 校验，令牌或租约失效时抛异常；常规业务仍应使用 GuardedTaskHandler。
 
 ### 观测
 
