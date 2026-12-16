@@ -84,7 +84,7 @@ Micrometer snapshot 不会传播 ScopedValue。
 可继续向其他内部服务传递；ASYNC/ERROR 复用请求属性，若已过期返回 503 与 `HTTP_DEADLINE_EXCEEDED`。该过滤器不替代
 容器、连接池或业务预算，只统一跨进程预算解析和传递契约。
 
-`CallDeadlinePropagationTest` 除同进程回环外，还启动独立子 JVM 的真实 Servlet 服务：内部客户端通过 `withDeadline` 调用后，下游绑定的剩余预算不超过上游预算；外部客户端不向下游传递截止时间头，下游不绑定。该用例还对独立 JVM 的 2 秒慢响应施加 300ms 预算，调用按 `TIMEOUT` 取消后，相同单连接池名额可立即完成快速请求。该验证覆盖 Framework 进程间 HTTP 契约，不代表具体应用部署、多节点链路、真实网络分区或 P99 已验证。
+`CallDeadlinePropagationTest` 除同进程回环外，还启动独立子 JVM 的真实 Servlet 服务：内部客户端通过 `withDeadline` 调用后，下游绑定的剩余预算不超过上游预算；外部客户端不向下游传递截止时间头，下游不绑定。该用例还对独立 JVM 的 2 秒慢响应施加 300ms 预算，调用按 `TIMEOUT` 取消后，相同单连接池名额可立即完成快速请求；独立 JVM 在慢响应在途时被强制终止，调用以传输类 `HttpCallException` 快速失败而非等待剩余 5s 预算，且单连接池租用归零。该验证覆盖 Framework 进程间 HTTP 契约与对端进程退出，不代表具体应用部署、多节点链路、真实网络分区或 P99 已验证。
 
 ## 失败响应契约
 
