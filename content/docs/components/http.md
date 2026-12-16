@@ -216,8 +216,9 @@ mvnd clean test -pl loadup-components/integration/loadup-components-http -am \
 ## 统一指标
 
 使用消费工程提供的 Micrometer `MeterRegistry`，`loadup.http.calls` 的 outcome 统一为 success/failure；非 2xx 与传输失败均计为
-failure。client/operation 仅取已配置的有限名称，目标参数和原始 URI 不进入标签。引入 Observability 后公共 application 标签由标准
-management 配置统一提供。
+failure。client/operation 仅取已配置的有限名称或声明式服务接口方法名，目标参数和原始 URI 不进入标签。命名操作 `exchange`/`download`
+与 `serviceClient`/`authenticatedServiceClient` 的每次调用都记录调用计时，代理装配本身不计时，计时器在首次调用后创建。引入
+Observability 后公共 application 标签由标准 management 配置统一提供。
 
 命名操作与 HTTP Service Clients 共用以下池指标，均带 `scope/client` 标签：
 
