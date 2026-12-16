@@ -35,6 +35,13 @@ public class ExpireHandler implements TaskHandler {
 
 Handler 在领取事务提交后执行；自行调用业务事务并检查业务状态，外部调用设置超时。正常返回表示成功，异常触发技术重试。业务仍未完成时登记下一代任务，不把下一轮业务轮询视为本次技术失败。
 
+## 观测
+
+启用 Micrometer 时暴露全局 `loadup.task.pending`、`loadup.task.failed`、`loadup.task.oldest.age`，并为每个已注册
+`TaskHandler.taskType()` 暴露带 `task_type` 标签的 `loadup.task.type.pending`、`loadup.task.type.failed`、
+`loadup.task.type.oldest.age`。pending 统计 `PENDING` 与 `RUNNING`，oldest.age 以秒返回最早 pending 任务的已等待时间，
+供各投递与投影任务按类型配置积压告警。
+
 ## 配置
 
 ```yaml
@@ -213,3 +220,8 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
 
 GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务先调用 guard.lock()，使用同一数据源锁定当前队列行并检查令牌和数据库时钟。令牌不公开，校验失败回滚。本机制不提供自动续租。
+
+### 观测
+
+`TaskAutoConfiguration` 在共享 `MeterRegistry` 上注册全局积压与失败计数、最老 pending 年龄，并为已注册的每个任务类型注册
+`loadup.task.type.*` 且携带 `task_type` 标签的对应指标。指标只读任务表，不改变领取、重试或租约语义。
