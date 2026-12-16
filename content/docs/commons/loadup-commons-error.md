@@ -77,5 +77,4 @@ ResultCode、状态枚举、通用错误枚举和 CommonException 位于独立�
 固定码一经发布不随文案变化重命名，不重复使用旧码表达新语义。增加枚举项时检查命名空间、长度和唯一性。错误失败保留 HTTP
 200、result/data；OAuth/下载等协议由对应适配器处理。未知系统错误使用 SYS_ERROR。
 
-CommonExceptionTest 验证文案/原因分离与 enum-only 契约，ErrorCodeContractTest
-校验业务命名空间及码唯一性，ArchitectureTest/SourceStandardsTest 检查枚举类型及业务裸异常，MVC 测试验证响应和可读报文。
+CommonExceptionTest 验证文案/原因分离与 enum-only 失败契约；ResultCode.requireFailure 在响应与异常边界校验枚举类型、码格式、失败状态和文案，WebMVC 的 ApiExceptionHandlerTest 验证响应保持 JSON 并隐藏未预期失败细节。业务命名空间与各枚举码唯一性在模块评审时核对。
