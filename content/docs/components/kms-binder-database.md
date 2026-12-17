@@ -51,7 +51,7 @@ loadup:
 
 运行身份只需对 `kms_key_file` 有 SELECT 权限。密码配置填写 Spring Environment 属性名。条目密码默认使用文件密码。缺少指定文件或密码、文件无法解析、条目密码错误会导致启动失败。
 
-需要在管理应用中注入 `DatabaseKmsKeyFiles` 时，设置 `loadup.kms.management-enabled=true`，并给管理数据源授予 INSERT 和更新停用标记、更新时间的权限。在管理流程中调用 `files.retireFile("payments-2026")`，首次停用返回 true。
+需要在管理应用中注入 `DatabaseKmsKeyFiles` 时，设置 `loadup.kms.management-enabled=true`，并给管理数据源授予 INSERT 和更新停用时间、更新时间的权限。在管理流程中调用 `files.retireFile("payments-2026")`，首次停用返回 true。
 
 ## 字符串凭据
 
@@ -68,7 +68,7 @@ loadup:
 <a id="architecture"></a>
 ## 设计与实现
 
-PostgreSQL 的 `kms_key_file` 表保存受密码保护的 PKCS#12 原始文件、文件 ID、审计时间和停用标记。文件 ID 由部署方分配。主键与单条插入语句保证并发导入同一 ID 时只有一次成功；停用保留记录和 ID。部署通过数据源选择固定 schema。
+PostgreSQL 的 `kms_key_file` 表保存受密码保护的 PKCS#12 原始文件、文件 ID、审计时间和停用时间。文件 ID 由部署方分配。主键与单条插入语句保证并发导入同一 ID 时只有一次成功；停用保留记录和 ID。部署通过数据源选择固定 schema。
 
 `DatabaseKmsAutoConfiguration` 在启用 KMS 并选择 database 时加载。已有业务 `KmsTemplate` Bean 时跳过文件和密码读取。默认只创建业务模板。启用管理开关后可注入 `DatabaseKmsKeyFiles`，首次部署也可用独立管理数据源构造该对象。
 

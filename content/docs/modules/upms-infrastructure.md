@@ -74,7 +74,7 @@ repository，避免默认 Bean 重复注册。Mapper 继续由 database 的既�
 主要源码入口：
 
 - [`UserGatewayImpl`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-infrastructure/src/main/java/io/github/loadup/modules/upms/infrastructure/repository/UserGatewayImpl.java)
-- [`AuditMappingSupport`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-infrastructure/src/main/java/io/github/loadup/modules/upms/infrastructure/converter/AuditMappingSupport.java)
+- [`AuditMappingSupport`](src/main/java/io/github/loadup/modules/upms/infrastructure/converter/AuditMappingSupport.java)
 - [`DepartmentConverter`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-infrastructure/src/main/java/io/github/loadup/modules/upms/infrastructure/converter/DepartmentConverter.java)
 - [`LoginLogConverter`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-infrastructure/src/main/java/io/github/loadup/modules/upms/infrastructure/converter/LoginLogConverter.java)
 

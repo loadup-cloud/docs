@@ -97,7 +97,7 @@ binder 实现框架契约，把实现库及其配置隔离在业务 API 之外�
 
 ### 扩展契约
 
-- `DatabaseDfsTemplate` 通过参数化 SQL 读取和写入 `dfs_file`，并显式维护软删除。
+- `DatabaseDfsTemplate` 通过参数化 SQL 读取和写入 `dfs_file`，删除操作直接删除记录。
 
 ### 设计取舍
 
