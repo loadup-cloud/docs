@@ -27,7 +27,7 @@ title: "LoadUp Pay"
 ## 快速开始
 
 1. 准备 Java 25、Maven Daemon 与匹配的 Framework、Modules、Testify 制品。
-2. 创建空 PostgreSQL 数据库，为各应用指定 JDBC 配置和固定 schema。首次启动由 Flyway 初始化。 [部署 SQL](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md)
+2. 创建空 PostgreSQL 数据库，为各应用指定 JDBC 配置和固定 schema。开发和测试环境首次启动由 Flyway 初始化。生产先由独立账号完成迁移和运行权限核验。 [部署 SQL](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md)
 3. 按应用 README 配置 JWT、出站服务凭证与所需渠道、KMS 或存储参数。OAuth2 Server 的客户端注册先由运维流程或开发沙箱种子准备。 [环境配置](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md) · [支付宝沙箱](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/sandbox/README.md)
 4. 按模块 README 启动单个应用，或使用发布脚本部署到 Kubernetes。需要编译时使用 `clean`，清理生成代码和旧迁移资源。 [应用部署](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md) · [脚本](https://github.com/loadup-cloud/loadup-pay/blob/main/scripts/README.md)
 
@@ -281,6 +281,10 @@ Acquire 的同步 Payment 客户端 `PaymentAcceptanceHttpClient` 每次调用�
 `OrderAdmissionHttpClientTest` 与 `CustomerEligibilityHttpLookupTest` 使用 mock `HttpTemplate` 验证同步准入链调用方总预算：Acquire → ProductCenter 为 6s，ProductCenter → MerchantCenter 为 4s，截止时间异常或预算耗尽映射为依赖不可用且不继续调用下游；`PaymentAcceptanceHttpClientTest` 验证 Acquire → Payment 每次调用绑定 8s 总预算、预算耗尽映射依赖不可用且保留白名单业务码，并通过本地回环验证单连接池饱和时在配置 `acquire-timeout` 内失败并记录框架池等待超时指标；Payment 的 `HttpOutboundCallDeadlineTest` 验证应用端口将预算转发至 `HttpTemplate.withDeadline` 并保留其预算校验。框架已提供 `X-Loadup-Deadline-Ms` 跨进程传播与 `CallDeadlineFilter`，并由内嵌 Servlet 与回环测试覆盖；本仓库仍不代表多进程真实网络抖动、渠道验签或端到端 P99 deadline 已验证。
 
 ### PostgreSQL 与事务
+
+生产由迁移账号先初始化，应用仅使用独立运行账号。所有自有表必须登记生命周期，变更查询索引时同步执行计划采集和静态规则。详见[数据库操作手册](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md#生产账号与初始化)。
+
+Pay 的字段字典、状态契约、版本边界、审计列和冲突键命名见[表结构规范](https://github.com/loadup-cloud/loadup-pay/blob/main/design/table-design.md)。[部署 SQL 手册](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md)列出分库只读巡检及静态校验入口。
 
 acquire、payment、merchantcenter、productcenter、limitcenter、realtime、admin、notificationcenter 和 oauth2-server 各自使用独立数据库或隔离
 schema。各应用只读写自己拥有的表，跨域操作使用 HTTP 和可靠任务。Flyway 按应用显式选择 Pay、Framework 和 Modules 的迁移路径。多数应用直接引用 Framework 的 Task/Sequence 迁移并通过 Flyway placeholder 绑定默认表名前缀 `loadup_`。NotificationCenter 直接装配 Framework 的 Task 和 Sequence 迁移。 [部署 SQL](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md) · [NotificationCenter 迁移](notificationcenter/#持久化与事务)
