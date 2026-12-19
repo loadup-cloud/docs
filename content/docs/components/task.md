@@ -115,9 +115,9 @@ ScriptUtils.executeSqlScript(connection, TaskSchema.initialScript(taskProperties
 该入口读取对应方言的 `db/task/pg/schema.sql` 或 `db/task/mysql/schema.sql`，为表和索引应用同一前缀。例如 `ops_` 会生成
 `ops_task` 和 `ops_task_operation`。占位符值必须与 `loadup.task.table-prefix` 指向同一配置项。已有库更换前缀时，应通过新的版本化迁移重命名已有表及索引。
 
-`trigger` 选择扫描入口。默认 `local`，上一批结束后按 `poll-interval` 等待，默认 1 分钟。`scheduler` 关闭本地轮询，由
-Scheduler 唤醒同一个 Dispatcher。每次扫描按任务类型轮流领取，每轮从每个类型最多领取一条，每个类型在一次扫描中累计最多领取
-`batch-size` 条（默认 10）。某个类型当前没有可领取的任务时，本次扫描跳过该类型并继续处理其他类型。逐条领取后立即执行。
+`trigger` 默认使用 `local`，每次扫描返回后按 `poll-interval` 等待，默认 1 分钟。选择 `scheduler` 后由 Scheduler 唤醒同一个 Dispatcher。
+自动扫描完成过期恢复并提交各类型的执行请求后即返回。正在执行的类型跳过本轮，其他类型可继续接收任务。
+每个类型每批最多领取 `batch-size` 条（默认 10），没有就绪任务时提前结束。领取发生在执行线程空闲后，排队等待期间不占用租约。
 
 使用 Scheduler 时，应用需引入一个 Scheduler binder（Local 或 PowerJob）。例如：
 
@@ -136,8 +136,12 @@ Task 自动注册 `loadup-task-scan`，每分钟触发一次，可通过 `loadup
 `worker-enabled: false` 关闭自动扫描，仍可登记和管理任务，也可手工调用 `TaskDispatcher.execute()`。所有后台访问使用应用固定
 schema，不恢复请求身份。
 
-Handler 可通过 `supportsConcurrentExecution()` 启用并发处理独立任务。Dispatcher 单批最多执行四个任务；未启用的 Handler
-在扫描线程中依次运行。
+同一 Dispatcher 最多使用 4 个平台线程。不同类型可并行，同类型默认串行。仅当 Handler 返回 `supportsConcurrentExecution() == true`
+时，同类型可并行执行，多类型共用时每种最多 2 个线程，单类型部署最多 4 个。手工调用 `execute()` 等待本次新启动的批次完成。
+不同实例仍可能同时处理同类任务。需要独立容量的关键任务可使用 `task-type` 部署专用执行实例。
+
+每轮扫描对可处理类型执行一次 `recoverExpired`，合计最多将 `batch-size` 条已耗尽次数且租约过期的记录转为 FAILED。
+直接使用 `JdbcTaskRepository.claim(types)` 的手工轮询器需在每轮开始时调用 `recoverExpired(types)`。尚有剩余次数的过期任务可直接重领。
 
 ## 管理
 
@@ -185,7 +189,8 @@ sequenceDiagram
     participant Worker as Task Worker
     participant Handler as Task Handler
     App->>DB: 同事务写入业务记录与待执行任务
-    Worker->>DB: 短事务领取并设置 token 与租约
+    Worker->>DB: 每轮扫描独立限量恢复耗尽的过期租约
+    Worker->>DB: 执行线程空闲后短事务领取并设置 token 与租约
     DB-->>Worker: 返回已提交的任务快照
     Worker->>Handler: 在领取事务之外执行
     alt 执行成功
@@ -196,7 +201,8 @@ sequenceDiagram
 ```
 
 业务事务：业务写入 + submit，同步提交或回滚。
-领取事务：仅在本实例可处理的类型中恢复已耗尽尝试次数的过期租约，再用 SKIP LOCKED 领取一条记录，生成新 token、递增 attempts、设置租约，提交。
+扫描时在独立事务内按租约到期时间和 ID 用 SKIP LOCKED 锁定可处理类型中已耗尽次数的过期任务，合计最多 batch-size 条。按锁定 ID 更新为 FAILED 并检查行数，空批次不写库。
+领取事务用 SKIP LOCKED 选择一条到期任务或仍可重试的过期任务，生成新 token、递增 attempts、设置租约。PostgreSQL 通过 UPDATE RETURNING 获取快照，MySQL 在同一事务内更新并回读。
 事务外：调用 Handler。
 确认事务：按 id、RUNNING、token 和有效租约条件删除或延后。
 
@@ -213,9 +219,10 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 
 本地 TaskWorker 是默认触发入口，按固定延迟扫描。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。
 两个入口默认每分钟扫描。Dispatcher 根据本地 Handler 生成类型白名单，task-type 只能缩小范围；白名单为空不扫描。
-每次扫描按白名单轮转，每轮每个类型最多领取一条，直到该类型领取不到就绪任务或达到每类型的批次上限（默认 10 条）。
-领取顺序在每个类型内仍按数据库查询排序。Handler 默认串行处理；显式启用并发的 Handler 通过虚拟线程执行，所有类型共享每次扫描的四个执行槽。
-每条任务独立领取、确认或重试。慢任务和关键投递可分别部署执行节点。
+自动触发不等待业务执行，手动 execute 等待本次启动的批次。每个类型最多一个活动批次，各自共享该类型的领取上限（默认 10 条）。
+Dispatcher 使用 4 个平台线程和有界队列。同类型默认串行，显式允许并发时，单类型部署最多使用 4 个线程，多类型部署每种最多 2 个。
+每完成一条投递后，剩余工作重新排到队尾。队列只保存领取请求，工作线程获得执行机会后才领取数据库记录。停止时中断执行线程，丢弃未领取的请求。
+同一实例的多个慢类型仍可能占满全部线程。需要硬隔离时按 task-type 拆分执行实例，外部调用仍需设置超时并保证幂等。
 
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
 

@@ -104,7 +104,29 @@ recorder。
 `GET /api/auth/password-policy` 公开当前规则名、最少字符数、UTF-8 字节上限及所需字符类型。Admin 的修改密码与重置密码表单读取此接口。
 
 邮箱重置使用 `POST /api/auth/password-reset/code` 请求验证码，再调用 `POST /api/auth/password-reset` 提交账号、验证码及新密码。宿主应配置
-`PasswordResetEmailSender`，验证码只发给账号已验证的邮箱。验证码在签发实例保存，多实例部署需将请求验证码和提交重置路由到同一实例。
+`PasswordResetEmailSender`，验证码只发给账号已验证的邮箱。
+短信重置仅供 Java `PasswordResetFacade` 使用。宿主提供 `PasswordResetSmsSender` 后，可调用 `sendSmsVerificationCode(mobile)`，再用
+`verificationType=SMS` 提交 `resetPassword`。仅支持启用账号的已验证手机号。未配置发送器或发送失败时返回
+`UPMS_PASSWORD_RESET_UNAVAILABLE`。现有 Web 重置接口只接受邮箱。
+
+### 验证码存储
+
+登录码与重置码按用途和渠道分开保存。有效期 5 分钟，最多校验 5 次，重发间隔 60 秒。登录码成功消费后可重新签发，重置码消费或投递失败后保留原冷却时间。
+默认使用本地 Caffeine，`loadup.modules.upms.verification.capacity` 默认 10000。达到上限时拒绝新目标的签发，过期条目自动清理。单实例重启后本地验证码失效。
+
+多实例宿主引入 `org.springframework.boot:spring-boot-starter-data-redis`，按 `spring.data.redis.*` 配置同一部署独享的 Redis，并在所有副本配置相同的密钥。
+
+```yaml
+loadup:
+  modules:
+    upms:
+      verification:
+        store: redis
+        redis-secret: ${UPMS_VERIFICATION_REDIS_SECRET}
+```
+
+通过密钥管理服务注入至少 32 字节的随机密钥。Redis 模式需要 `StringRedisTemplate` 和执行单键 Lua 脚本的权限。缺少必要配置时启动失败，运行时 Redis 故障不会切换到本地。
+切换存储或轮换密钥会使已有验证码不可用，应协调所有副本同步切换并提示用户重新申请。
 
 ## 角色菜单
 
@@ -239,9 +261,13 @@ HTTP envelope。
 `PasswordPolicy` 定义各档规则和前端读取的约束数据。`PasswordPolicySettings` 订阅 ConfigCenter
 配置并提供当前策略。创建、注册、修改和重置在编码或写入前使用当前策略。`@ValidPassword` 在请求绑定时检查 `normal` 的基础约束。
 
-邮箱重置码绑定账号 ID、已验证邮箱和重置用途，有效期 5
-分钟。应用在内存中原子地限制重发和验证次数，并在验证成功后作废该码。写入新密码时重新核对账号状态、已验证邮箱和原密码哈希。邮件由宿主提供的
-`PasswordResetEmailSender` 发送。
+登录与重置共用 `VerificationCodeStore`，键区分用途、渠道和目标，重置额外绑定账号 ID。签发、计数、一次消费和按签发 ID 作废均为原子操作。
+有效期 5 分钟，失败不续期。最多尝试 5 次，重置码使用或发送失败后仍保留本次签发的 60 秒重发限制。
+本地实现使用有界 Caffeine 和定时过期清理。Redis 实现以服务端 TTL 计时，单键脚本完成状态转换，键和验证码使用带密钥的摘要。
+同一部署的所有副本必须共享后端和密钥。
+
+重置邮件和短信由宿主分别提供 `PasswordResetEmailSender` 和 `PasswordResetSmsSender`。投递失败仅作废相应签发记录，迟到的失败不能删除后续签发。
+写入新密码时以条件更新重新核对账号状态、已验证的联系方式和原密码哈希。验证码消费独立于 JDBC 事务，密码写入失败后需重新申请验证码。
 
 `PermissionService` 使用有效角色权限生成可见菜单树。它补齐启用且可见的无路径祖先分组，并按排序字段输出同级项。分组不会赋予页面权限。
 

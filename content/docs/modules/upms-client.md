@@ -32,6 +32,17 @@ UPMS 对外 DTO、Command 与 Query 契约。
 - [`AuthenticationFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AuthenticationFacade.java)
 - [`UserQueryFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/UserQueryFacade.java)
 
+## 密码重置
+
+`PasswordResetFacade` 支持邮箱和短信。短信由宿主实现 [PasswordResetSmsSender](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/spi/PasswordResetSmsSender.java)。
+发送器接收已验证的手机号和六位验证码，投递失败或无法确认时抛出异常，禁止记录收件人和验证码。未提供发送器时短信重置不可用。
+
+```java
+resets.sendSmsVerificationCode(mobile);
+// After the user supplies the received code:
+resets.resetPassword(new UserPasswordResetCommand(username, code, password, confirmation, "SMS"));
+```
+
 ## 展示与明文 DTO
 
 `UserDetailDTO` 的 realName/email/mobile 带 `@Masked`，用于 WebMVC 响应和诊断文本；内部服务返回的对象仍有原值。
@@ -56,6 +67,11 @@ UPMS 对外 DTO、Command 与 Query 契约。
 直接依赖的外部坐标（不含测试与 provided scope）：
 
 - `org.apache.commons:commons-lang3`
+
+### 密码重置边界
+
+`PasswordResetFacade` 由 Core 实现。邮件和短信发送由宿主实现 `PasswordResetEmailSender`、`PasswordResetSmsSender`。
+短信重置只通过 Java Facade 提供，发送器不负责验证码存储或密码写入。
 
 ### 实现入口
 
