@@ -50,6 +50,7 @@ loadup:
     enabled: true
     table-prefix: loadup_
     worker-enabled: true
+    worker-threads: 4
     trigger: local
     poll-interval: PT1M
     batch-size: 10
@@ -58,6 +59,7 @@ loadup:
     retry-delay: PT5S
     types:
       "[order.expire]":
+        dedicated-threads: 1
         max-attempts: 5
         lease: PT5M
         backoff: fixed
@@ -136,9 +138,12 @@ Task 自动注册 `loadup-task-scan`，每分钟触发一次，可通过 `loadup
 `worker-enabled: false` 关闭自动扫描，仍可登记和管理任务，也可手工调用 `TaskDispatcher.execute()`。所有后台访问使用应用固定
 schema，不恢复请求身份。
 
-同一 Dispatcher 最多使用 4 个平台线程。不同类型可并行，同类型默认串行。仅当 Handler 返回 `supportsConcurrentExecution() == true`
-时，同类型可并行执行，多类型共用时每种最多 2 个线程，单类型部署最多 4 个。手工调用 `execute()` 等待本次新启动的批次完成。
-不同实例仍可能同时处理同类任务。需要独立容量的关键任务可使用 `task-type` 部署专用执行实例。
+共享池大小由 `worker-threads` 控制（1–64，默认 4）。每种类型的 `dedicated-threads` 默认为 0，使用共享池。
+设为 1–64 后，该类型独占对应数量的平台线程，额外计入实例容量。上例中到期任务独占 1 个线程，其他类型共享 4 个。
+仅为本地可执行的类型分配线程池，没有共享类型时不创建共享池。
+
+同类型默认串行。Handler 返回 `supportsConcurrentExecution() == true` 后，单类型池可用全部线程，多类型池每种最多使用一半线程（向下取整，至少 1 个），并受每轮批量上限约束。
+手工调用 `execute()` 等待本次新启动的批次完成。不同实例仍可能同时处理同类任务。可按 `task-type` 部署专用执行实例。
 
 每轮扫描对可处理类型执行一次 `recoverExpired`，合计最多将 `batch-size` 条已耗尽次数且租约过期的记录转为 FAILED。
 直接使用 `JdbcTaskRepository.claim(types)` 的手工轮询器需在每轮开始时调用 `recoverExpired(types)`。尚有剩余次数的过期任务可直接重领。
@@ -220,16 +225,20 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 本地 TaskWorker 是默认触发入口，按固定延迟扫描。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。
 两个入口默认每分钟扫描。Dispatcher 根据本地 Handler 生成类型白名单，task-type 只能缩小范围；白名单为空不扫描。
 自动触发不等待业务执行，手动 execute 等待本次启动的批次。每个类型最多一个活动批次，各自共享该类型的领取上限（默认 10 条）。
-Dispatcher 使用 4 个平台线程和有界队列。同类型默认串行，显式允许并发时，单类型部署最多使用 4 个线程，多类型部署每种最多 2 个。
+Dispatcher 将每种类型固定路由到共享池（默认 4 个平台线程）或该类型的专用池。各池队列独立有界。同类型默认串行，显式允许并发时，单类型池可使用全部线程，多类型池每种最多使用一半线程（向下取整，至少 1 个）。
 每完成一条投递后，剩余工作重新排到队尾。队列只保存领取请求，工作线程获得执行机会后才领取数据库记录。停止时中断执行线程，丢弃未领取的请求。
-同一实例的多个慢类型仍可能占满全部线程。需要硬隔离时按 task-type 拆分执行实例，外部调用仍需设置超时并保证幂等。
+专用池隔离线程与排队等待。各池仍共用扫描入口、数据库和下游连接资源。需要硬隔离时按 task-type 拆分执行实例，外部调用仍需设置超时并保证幂等。
 
 Scheduler 只负责触发；提交、领取和确认的接口不依赖 Scheduler binder、PowerJob、ORM 或消息中间件。同一 JDBC 实现根据配置加载 PostgreSQL 或 MySQL 语句。表前缀通过白名单校验，其余数据均通过 JDBC 参数绑定。测试源码与静态审阅不代表实际数据库故障恢复验收。
 
 GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务先调用 guard.lock()，使用同一数据源锁定当前队列行并检查令牌和数据库时钟。令牌不公开，校验失败回滚。本机制不提供自动续租。
 手动 claim 调用方可在自己的同数据源可写事务中直接调用 `JdbcTaskRepository.requireOwner(Claim)` 复用同一 lease 校验，令牌或租约失效时抛异常；常规业务仍应使用 GuardedTaskHandler。
 
+领取时，task_ready 按类型定位到期待处理任务，task_reclaim 按类型定位租约过期任务，task_lease 支持跨类型过期扫描。两类候选统一按 next_execute_at、id 排序。PostgreSQL 用语句开始时间筛选候选，写入和验权仍读取实时数据库时钟。MySQL 直接按 task_type 列的 utf8mb4_0900_bin 排序规则做区分大小写的匹配。
+
 ### 观测
+
+按 `pool` 标签（`shared` 或 `dedicated.<任务类型>`）查看 `loadup.task.pool.active` 活跃线程数和 `loadup.task.pool.queued` 排队请求数。`loadup.task.pool.wait` 记录请求入队到开始执行的时间，包含未领到记录的轮询。队列长度不代表数据库积压量。
 
 `TaskAutoConfiguration` 在共享 `MeterRegistry` 上注册全局积压与失败计数、最老 pending 年龄，并为已注册的每个任务类型注册
 `loadup.task.type.*` 且携带 `task_type` 标签的对应指标。指标只读任务表，不改变领取、重试或租约语义。

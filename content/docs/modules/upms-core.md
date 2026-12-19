@@ -10,7 +10,7 @@ sidebar:
 `infrastructure` 包边界。
 
 `AccountSecurityService` 提供本人安全概览、按用户 ID 查询登录历史以及使用旧密码修改密码的应用入口。HTTP 适配见
-`loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。管理员手动锁定不会因超时自动解除。新密码强度使用
+`loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。创建用户和修改资料时可设置启用（1）或禁用（0），锁定操作使用专用接口。默认连续失败 5 次后临时锁定 30 分钟，到期后在密码登录时解除。管理员手动锁定不会因超时自动解除，解锁禁用账号后仍需单独启用。新密码强度使用
 `loadup.modules.upms.security.password-strength`，默认 `normal`。宿主配置 ConfigCenter binder 后，该键可动态更新。
 
 ## 引入
@@ -154,6 +154,14 @@ Web → App → Domain Gateway → Infrastructure；认证适配位于 web，连
 ```text
 Client Service / Web Controller → 应用服务编排 → 领域服务 / Gateway → 基础设施实现
 ```
+
+### 账号写入与锁定
+
+用户资料、改密、登录成功、登录失败和管理员锁定操作各自更新对应列。登录写入与改密核对当前密码摘要及账号可用状态，过期快照无法覆盖已提交的改密或锁定。登录成功还核对联系方式，并清零失败次数。自定义 `UserGateway` 实现须遵循相同的条件更新和事务边界。
+
+资料更新时，姓名、邮箱、手机号的 `null` 表示不修改，空字符串写入 SQL `NULL`。邮箱和手机号的验证标记由同一条 SQL 根据写入前的字段值分别判定，忽略调用方传入的验证标记。两种数据库均要求用户归属部门。
+
+密码登录失败在独立事务中用一条条件更新递增计数，到达阈值时同时设置临时锁。临时锁使用 `status=2` 和 `account_non_locked=false`，到期时按原锁定时间条件解锁并重读账号。手动锁定保留启用或禁用状态，覆盖临时锁后不再自动到期。管理员解锁会清空锁定时间和计数，只把临时锁状态恢复为启用，保留禁用状态。
 
 ### 验证码存储
 
