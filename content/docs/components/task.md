@@ -53,6 +53,7 @@ loadup:
     worker-threads: 4
     trigger: local
     poll-interval: PT1M
+    max-batches-per-poll: 1
     batch-size: 10
     max-attempts: 8
     lease: PT2M
@@ -117,9 +118,9 @@ ScriptUtils.executeSqlScript(connection, TaskSchema.initialScript(taskProperties
 该入口读取对应方言的 `db/task/pg/schema.sql` 或 `db/task/mysql/schema.sql`，为表和索引应用同一前缀。例如 `ops_` 会生成
 `ops_task` 和 `ops_task_operation`。占位符值必须与 `loadup.task.table-prefix` 指向同一配置项。已有库更换前缀时，应通过新的版本化迁移重命名已有表及索引。
 
-`trigger` 默认使用 `local`，每次扫描返回后按 `poll-interval` 等待，默认 1 分钟。选择 `scheduler` 后由 Scheduler 唤醒同一个 Dispatcher。
+`trigger` 默认使用 `local`，启动后立即扫描一次，之后按 `poll-interval` 等待，默认 1 分钟。可选 `idle-poll-interval` 用于上一个扫描间隔内未领取到任务时延长等待，实际等待不短于正常间隔。选择 `scheduler` 后由 Scheduler 唤醒同一个 Dispatcher。
 自动扫描完成过期恢复并提交各类型的执行请求后即返回。正在执行的类型跳过本轮，其他类型可继续接收任务。
-每个类型每批最多领取 `batch-size` 条（默认 10），没有就绪任务时提前结束。领取发生在执行线程空闲后，排队等待期间不占用租约。
+自动触发的每种类型每轮最多连续处理 `max-batches-per-poll` 批（1–10，默认 1），手动 `execute()` 仍只处理一批。每个类型每批最多领取 `batch-size` 条（默认 10），没有就绪任务时提前结束。领取发生在执行线程空闲后，排队等待期间不占用租约。
 
 使用 Scheduler 时，应用需引入一个 Scheduler binder（Local 或 PowerJob）。例如：
 
@@ -132,7 +133,7 @@ loadup:
 ```
 
 Task 自动注册 `loadup-task-scan`，每分钟触发一次，可通过 `loadup.scheduler.tasks` 中同名条目的 `cron` 覆盖。Scheduler 模式忽略
-`poll-interval`。同一部署的副本使用同一种触发方式；同一个 PowerJob App 的执行副本应使用相同的任务清单和 Handler 范围。
+`poll-interval` 和 `idle-poll-interval`。同一部署的副本使用同一种触发方式；同一个 PowerJob App 的执行副本应使用相同的任务清单和 Handler 范围。
 
 实例只领取本地已注册 Handler 的任务类型。`loadup.task.task-type` 可进一步缩小范围；没有可执行 Handler 时不启动扫描。
 `worker-enabled: false` 关闭自动扫描，仍可登记和管理任务，也可手工调用 `TaskDispatcher.execute()`。所有后台访问使用应用固定
@@ -222,9 +223,9 @@ PENDING → RUNNING → 成功确认后删除；异常返回 PENDING 或耗尽�
 
 完成后查询从业务状态读取结果。应用可以从已提交的业务结果推导完成，任务尝试次数随队列行一起删除。
 
-本地 TaskWorker 是默认触发入口，按固定延迟扫描。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。
+本地 TaskWorker 是默认触发入口，启动立即扫描，随后按最近领取活动选择正常或空闲间隔。选择 Scheduler 后，本地 Worker 停止，由已有 binder 按 Cron 唤醒同一个 Dispatcher。
 两个入口默认每分钟扫描。Dispatcher 根据本地 Handler 生成类型白名单，task-type 只能缩小范围；白名单为空不扫描。
-自动触发不等待业务执行，手动 execute 等待本次启动的批次。每个类型最多一个活动批次，各自共享该类型的领取上限（默认 10 条）。
+自动触发不等待业务执行，手动 execute 等待本次启动的批次。每个类型最多一个活动批次，同类型线程共享领取上限。自动扫描预算为 batch-size × max-batches-per-poll，手动执行预算为 batch-size。一次空领取即停止该类型本轮续领，续领沿用原有队尾让出机制。
 Dispatcher 将每种类型固定路由到共享池（默认 4 个平台线程）或该类型的专用池。各池队列独立有界。同类型默认串行，显式允许并发时，单类型池可使用全部线程，多类型池每种最多使用一半线程（向下取整，至少 1 个）。
 每完成一条投递后，剩余工作重新排到队尾。队列只保存领取请求，工作线程获得执行机会后才领取数据库记录。停止时中断执行线程，丢弃未领取的请求。
 专用池隔离线程与排队等待。各池仍共用扫描入口、数据库和下游连接资源。需要硬隔离时按 task-type 拆分执行实例，外部调用仍需设置超时并保证幂等。

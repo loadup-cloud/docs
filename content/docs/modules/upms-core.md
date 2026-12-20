@@ -89,6 +89,16 @@ mvnd -B -ntp -T 1 clean verify \
 `test` 阶段只运行 Surefire 单测，`verify` 才会执行和检查 Failsafe 集成测试。报告分别位于 `target/surefire-reports` 与
 `target/failsafe-reports`；Failsafe verify 失败时先查看具体用例异常。
 
+## 用户角色维护
+
+通过 `UserService.updateUser` 在同一事务中更新资料和直接角色。管理端传入 `expectedRoleIds` 防止过期表单覆盖并发授权。`UserRoleMembershipIT` 覆盖角色差量、停用账号及角色、并发授权与冲突回滚。
+
+## 部门维护
+
+通过 `DepartmentFacade.updateDepartment` 修改部门资料。使用 `moveDepartment(deptId, newParentId)` 调整组织结构，顶级用 `"0"` 表示，根层级为 1。目标父部门必须存在且启用。删除负责人账号时，在同一事务中解除该账号的所有负责人关联。
+
+`DepartmentServiceIT` 覆盖移至顶级、后代层级、环路拒绝、并发互移、联系方式清空、删除负责人与并发指派。
+
 ## 部门与用户夹具
 
 - **创建用户**。通过计划 `insert` 一个启用的部门，并 `reserve` 本例专属用户名。框架提交后调用真实的 `UserService.createUser`。断言返回的部门 ID、部门名称，以及实际落库的用户 ID、部门归属、状态和邮箱。
@@ -154,6 +164,16 @@ Web → App → Domain Gateway → Infrastructure；认证适配位于 web，连
 ```text
 Client Service / Web Controller → 应用服务编排 → 领域服务 / Gateway → 基础设施实现
 ```
+
+### 部门树和负责人
+
+建部门时锁住父节点后计算层级。移动通过 `DepartmentGateway.move` 按 ID 顺序锁定源节点和目标父节点，再逐层锁定子树。每批最多传入 500 个父节点或更新 500 个子节点。发现目标在子树内或重复经过同一节点时抛出业务异常，整笔移动回滚。读取树时按父 ID 建立索引并迭代遍历，顶级兼容旧数据的 `NULL` 和 `"0"`，写入统一用 `"0"`。树装配由应用层负责，已移除未使用的 `DepartmentGateway.buildTree`。
+
+普通资料更新不写父节点和层级。负责人指派、用户转部门及删除用户都先锁用户，再写或锁部门。删除按 `leader_user_id` 索引清空关联并更新审计时间。自定义 Gateway 应遵守相同的事务和锁定顺序。
+
+### 用户角色并发控制
+
+用户编辑、独立授权、撤销和删除以用户行锁串行化。自定义 `RoleGateway.replaceUserRoles` 必须在锁内读取当前直接角色，核对预期集合后只写差量。仅新增时检查账号可用性，并按 ID 排序对新增角色取得共享锁，直到事务结束。角色删除先锁角色并检查子角色与成员。用户删除由 `UserGateway.deleteById` 在用户锁内清理关联。用户和角色引用部门时都使用共享锁，避免两个入口互相等待部门和角色的排他锁。
 
 ### 账号写入与锁定
 
