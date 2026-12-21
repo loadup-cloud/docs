@@ -61,7 +61,7 @@ web 适配提供；配置与授权示例见 [UPMS README](../upms/)。
 ## 测试
 
 需要 Java 25、Maven Daemon（`mvnd`）和可用的 Docker。测试源码位于本模块 `src/test`，数据库集成测试使用 Testify 和
-Testcontainers 启动 PostgreSQL，执行 UPMS 正式建表脚本。`application.yml` 默认激活 `test` profile，`application-test.yml` 与
+Testcontainers 默认启动 PostgreSQL，权限层级用例还覆盖 MySQL，各自使用对应方言的正式建表脚本。`application.yml` 默认激活 `test` profile，`application-test.yml` 与
 `application-ci.yml` 分别配置本地和 CI 环境。
 
 在 `loadup-modules` 仓库根目录运行单元测试与集成测试：
@@ -109,8 +109,14 @@ mvnd -B -ntp -T 1 clean verify \
 
 - `TestApplication` 使用 `@SpringBootConfiguration` + `@EnableAutoConfiguration`，由正式自动配置提供服务、Gateway、Converter、Mapper
   和 Database 能力。
-- 公共 `application.yml` 先执行 `schema-test.sql`，再执行 UPMS 初始迁移和 Database 组件提供的 Sequence 建表 SQL。本地及 CI 共用初始化顺序。
+- PostgreSQL 先运行 `schema-test-postgresql.sql` 创建测试 schema。两种数据库随后执行 `schema-test.sql` 清理测试表，再执行对应方言的 UPMS 初始迁移和 Sequence 建表 SQL。本地及 CI 共用初始化顺序。
 - `schema-test.sql` 仅重置测试数据库，包含清理旧 Sequence 表；真实消费工程仍应通过迁移管理 Sequence。
+
+角色修改使用 `RoleService.updateRole`。通过 `RoleConsistencyIT` 核对同一权限快照的并发编辑、冲突回滚、停用时保留或撤销关联、切换数据范围和移动角色层级。请求示例见[角色更新契约](../upms-client/#角色更新)。
+
+`PermissionHierarchyPostgresIT` 和 `PermissionHierarchyMySqlIT` 复用相同的删除与移动用例。先在一个事务读取子权限数量，再由另一事务移入子权限并提交，原事务必须拒绝删除。MySQL 用例显式使用 REPEATABLE READ，PostgreSQL 使用 READ COMMITTED。`UpmsAutoConfigurationTest` 覆盖完整树、深层链路与菜单过滤。
+
+角色查询由 `RoleQueryPostgresIT` 和 `RoleQueryMySqlIT` 复用同组用例，覆盖字面子串、组合条件、排序并列、越界分页和直接授权。 `UpmsAutoConfigurationTest` 检查空页跳过关联、跨批共享权限去重及大权限集合分批读取。
 
 分层与用例边界见 [ARCHITECTURE.md](./#architecture)。
 
@@ -172,6 +178,16 @@ Client Service / Web Controller → 应用服务编排 → 领域服务 / Gatewa
 普通资料更新不写父节点和层级。负责人指派、用户转部门及删除用户都先锁用户，再写或锁部门。删除按 `leader_user_id` 索引清空关联并更新审计时间。自定义 Gateway 应遵守相同的事务和锁定顺序。
 
 ### 用户角色并发控制
+
+权限变更在同一事务内执行。自定义 `PermissionGateway.lockForUpdate` 需按 ID 顺序锁定当前权限与移动目标，新增和更新时用锁定读取沿父链检查缺失与环路。删除先锁目标，再锁定查询任一直接子节点，即使 MySQL 已建立可重复读快照也不能用旧快照判断是否允许删除。确认无子节点后清理角色关联，校验权限删除行数。
+
+权限树按父 ID 分组后从根迭代挂载，分组和挂载耗时、辅助空间均为 O(n)，另有各层兄弟节点排序成本。完整树检查未挂载分支，用户菜单允许按可见性及授权过滤后只保留可达节点。同级按排序值和权限编码排列。
+
+角色列表和树在只读可重复读事务内装配。自定义 `RoleGateway` 以 `search(PageQuery, Filter)` 替代旧的分页 `findAll(PageQuery)`，计数与分页共用条件。字段从枚举映射到固定 SQL 列，方向只取 ASC 或 DESC。树按排序值和 ID 读取全部角色。上级名称优先复用当前结果，缺失的通过 `findNamesByIds` 补齐。
+
+`findPermissionIdsByRoleIds` 和 `findDepartmentIdsByRoleIds` 分别按角色分组读取关联。权限 ID 在整个结果中去重，经 `PermissionGateway.findSummariesByIds` 仅读取 ID、名称、编码和类型。每批最多 256 个 ID，不跨表 JOIN。默认实现非空列表执行计数、分页、两次关联查询，另有至多一次上级补查及每批一次权限摘要查询。空页只计数。整棵树读取一次角色，每批角色两次关联查询，每批去重权限一次摘要查询。
+
+角色编辑在同一事务内按 ID 顺序锁定角色与移动目标。创建和移动时沿父链加锁校验环路，移动后逐层锁定子角色，仅写层级和更新时间。自定义 `RoleGateway` 需实现 `lockForUpdate`、`updateProfile`、`lockPermissionIds` 和 `lockDepartmentIds`，锁持续到事务结束。直接权限及自定义部门在角色锁内读取当前关联、比较预期集合，只对新增项检查启用状态并锁定目标，保留项沿用原关联 ID。
 
 用户编辑、独立授权、撤销和删除以用户行锁串行化。自定义 `RoleGateway.replaceUserRoles` 必须在锁内读取当前直接角色，核对预期集合后只写差量。仅新增时检查账号可用性，并按 ID 排序对新增角色取得共享锁，直到事务结束。角色删除先锁角色并检查子角色与成员。用户删除由 `UserGateway.deleteById` 在用户锁内清理关联。用户和角色引用部门时都使用共享锁，避免两个入口互相等待部门和角色的排他锁。
 
