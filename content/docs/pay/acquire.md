@@ -69,6 +69,8 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 ## 托管收银台与通知
 
+会话管理详情按查询时刻返回状态。达到 `expiresAt` 时，未终结会话显示为 `EXPIRED`，已完成或取消的会话保留原状态。撤销标记独立返回，查询不写库，版本号不变。
+
 - 启用 `acquire-cashier` profile，并以 `ACQUIRE_CASHIER_H5_CHANNELS` 开通已验证的 H5 渠道；choices 与原冻结合约相交，默认目录为空。
 - 页面与 cashier API 同源，不开放 CORS；须配置可信代理还原实际客户端 IP。JSAPI 动作桥接模块可复用，托管后端的渠道身份/OAuth 尚未接通。
 - 商户异步通知按 `loadup.modules.acquire.merchant-notifications` 配置已审核 targets、signing-identities、KMS 版本及命名 HTTP 客户端；不能由订单提供任意 URL。签名、ACK、重试及人工唤醒约束见架构文档。
@@ -171,6 +173,8 @@ C0 在订单锁下固定首个关闭请求、原因和 closeEpoch，将可关闭
 orderDueAt、订单版本、deadlineVersion、不可变回执与新到期任务同事务提交。延期不改变金额、费用、条款、付款执行期限或旧会话有效期。
 
 ### 收银台会话与浏览器
+
+会话管理详情按查询时刻返回状态。达到 `expiresAt` 时，未终结会话显示为 `EXPIRED`，已完成或取消的会话保留原状态。撤销标记独立返回，查询不写库，版本号不变。
 
 会话绑定原租户、主体、订单、requestKey 和审核过的 returnTargetCode，只允许原合约的安全回跳 code，不接受任意 URL。新会话限可续付 INIT/PENDING；CLOSE 取 sessionSeconds 与原 orderDueAt 较早值，KEEP_PENDING 使用原 sessionSeconds，向下对齐秒且必须仍有效。
 
