@@ -14,6 +14,10 @@ Admin BFF 使用面向 ProductCenter 的 SERVICE 令牌管理目录及合约。A
 - 交易准入：`/api/internal/v1/productcenter/admissions/authorize`、`/detail`。
 - 额度发布与回执：`/api/internal/v1/productcenter/management/limit-publications/**`。
 
+## 付款时限
+
+`order.waitSeconds` 最小为 65 秒。CLOSE 订单指定初始截止时间时，从准入起也须至少有 65 秒。KEEP_PENDING 的订单截止时间不限制续付，每笔新付款使用冻结的等待时长。渠道提交至少需要 60 秒，默认多留的 5 秒用于调度和取整。生产配置应按实际排队和调用耗时留足余量。发布前请核对现有短时合约。
+
 ## 分笔付款与全额退款
 
 启用退款且仅支持全额退款时，若允许多笔付款，须使用 `CLOSE` 并满足 `refund.windowSeconds > order.maxWaitSeconds + order.extensionMaxSeconds`。例如最长初始等待 24 小时，最多再延期 2 小时，退款窗口必须超过 26 小时。建议为结果确认和退款申请留出额外时间。
@@ -105,6 +109,8 @@ ruleScope只绑定协议v1和payee（UTF-8长度分帧SHA-256），不含policyI
 product_contract_limit_publication 保存来源字段、冻结载荷、Task 绑定、请求时刻和 publication_schema_version，并有每商户初始绑定及 Task 唯一约束。结构以本应用的 PostgreSQL 初始迁移为准。激活状态由对应的发布回执推进。
 
 ### 商业策略编译
+
+`OrderPolicy` 和 `OrderAdmissionPolicy` 采用共享的 `ChannelPaymentWindow`。合约等待时长和 CLOSE 的指定初始期限均要求至少 65 秒。旧准入重放保留原判定。支付宝 15 天上限只限制单笔付款，订单本身仍可保持更长的收款期。
 
 CommercialPolicyParser 位于 domain/policy，不依赖 Spring/Jakarta Validator 或公开 DTO。ValidatedCommercialPolicy 保留原 ResolvedConfiguration 和来源，包含订单、付款、费用、退款、通知、额度、渠道七类不可变片段。完整发布和新单准入都在原合约/资格/ACTIVE 检查位置调用统一解析，原幂等回放不进入新解析。
 

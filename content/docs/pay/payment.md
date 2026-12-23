@@ -6,6 +6,10 @@ title: "Payment 付款与退款执行"
 
 Payment 拥有付款、attempt、渠道退款执行、渠道绑定和路由事实。Acquire 管理订单、退款申请与可退余额，LimitCenter 管理商户额度。内部调用契约见 [client 架构](../payment-client/#architecture)，执行与恢复约束见 [ARCHITECTURE](./#architecture)。
 
+## 付款有效期
+
+微信和支付宝在提交前按整秒截止时间检查至少剩余 60 秒。若额度申请期间窗口不足，Payment 会在本地结束未提交的付款并投递未收款证据。已获得提交权的付款只有在明确的联网前拒绝且原尝试仍匹配时才能按未提交处理。超时、查无交易和历史未决记录须继续查证。
+
 ## 能力与入口
 
 - 内部 HTTP：安全输入、付款受理/查证/关闭、父订单围栏、attempt 启动、付款结果；主路径为 `/api/internal/v1/payment/operations/`，另有 captures/statements/verifications。见 client 架构。
@@ -56,6 +60,10 @@ Payment 将完整付款证据投递给 Acquire 落账，额度确认和释放也
 | 渠道协议适配 | [README](../payment-channel/) | [ARCHITECTURE](../payment-channel/#architecture) |
 | 基础设施 | [README](../payment-infrastructure/) | [ARCHITECTURE](../payment-infrastructure/#architecture) |
 
+### 微信关单响应丢失
+
+从 `unknown/list` 定位长期 `CLOSING` 的付款，按原商户、渠道请求号和金额核对微信交易记录及本地关单证据。若 `COLLECTION` 恢复任务已失败，按下节流程记录核对依据并重试原任务。若仍无法取得[有效关单回执](../payment-channel/#微信关单回执丢失)，保留金额和额度占用并向渠道核实，禁止手工改终态或重新下单。
+
 ### 失败恢复任务
 
 UPMS 用户通过 Admin 的 `POST /api/admin/payment/recovery/tasks/failed` 查询，提交 `kind`（`COLLECTION`、`REFUND_CHILD`、`FINANCIAL_DELIVERY` 或 `PROJECTION_DELIVERY`）、`limit`（1–100）和可选的 `afterTaskId`。下一页使用响应中的 `nextTaskId`。付款和子退款返回当前代、业务仍未终结的 `FAILED` 任务。资金投递和投影投递返回允许重放的 `FAILED` 任务，即使付款或退款已经终结。
@@ -84,14 +92,21 @@ flowchart TD
     Accept["受理请求"] --> Save["提交付款、门禁、任务与快照"]
     Save --> Worker["原恢复任务建立 attempt"]
     Worker --> Permit["事务外取得额度许可"]
-    Permit --> Ticket["持久化唯一首次提交权"]
-    Ticket --> Submit["在事务外请求渠道"]
+    Permit --> Check{"渠道复核和锁内时限检查通过"}
+    Check -->|否，确认未提交| Reject["封禁付款并登记未收款证据"]
+    Check -->|是| Ticket["持久化唯一首次提交权"]
+    Ticket --> Ready{"本地提交准备"}
+    Ready -->|明确拒绝，原票据仍有效且无已发布动作| Reject
+    Ready -->|通过| Submit["在事务外请求渠道"]
+    Reject --> Delivery
     Submit --> Observe{"是否取得可信观察"}
     Observe -->|未知| Retry["按原请求进行查询或关闭"]
     Retry --> Observe
     Observe -->|可信| Fact["事务内应用资金事实"]
     Fact --> Delivery["各目标独立交付与确认"]
 ```
+
+提交前的本地拒绝由原提交者处理。微信和支付宝首次请求在读取凭证、编码或签名阶段明确失败时可登记未提交证据。微信 V3 只在发送前的签名回调中识别签名失败。请求发送后出现的同类错误仍须查证。额度许可后复核渠道参数，在付款锁内按渠道整秒精度再次检查截止时间。若已取得首次提交权，只有明确的 `ChannelSubmissionRejected` 才会触发再次锁定。核对付款、原尝试、执行轮次、冻结请求、SUBMITTING 状态和动作缺失后，封禁付款并在同一事务中更新尝试、付款、金融事件和快照。Acquire 和 LimitCenter 沿原有幂等路径释放金额和额度。无法确认、网络超时或进程中断后不重建提交票据。支付宝直连 H5 的签名链接只在本地生成，锁内确认从未发布动作且已不足 60 秒时直接关闭，已发布动作仍需渠道证据。
 
 ### 支付输入与历史数据
 

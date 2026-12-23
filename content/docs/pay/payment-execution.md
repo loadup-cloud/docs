@@ -23,7 +23,7 @@ sidebar:
 
 | 能力 | 入口 | 使用边界 |
 | --- | --- | --- |
-| 付款准备、首提与查证 | `PreparedChannelPayment`、`ChannelPaymentRecovery`、`ChannelPaymentTarget`、`ChannelPaymentSubmission` | 从原付款与 attempt 构造参数，通过 Payment 领域的 [`PaymentChannelGateway`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-domain/src/main/java/io/github/loadup/payment/domain/gateway/PaymentChannelGateway.java) 调用。恢复沿用原 attempt。 |
+| 付款准备、首提与查证 | `PreparedChannelPayment`、`ChannelPaymentRecovery`、`ChannelPaymentTarget`、`ChannelPaymentSubmission` | 从原付款与 attempt 构造参数，通过 Payment 领域的 [`PaymentChannelGateway`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-domain/src/main/java/io/github/loadup/payment/domain/gateway/PaymentChannelGateway.java) 调用。恢复沿用原 attempt。关单时将原付款方式传入 `ChannelPaymentTarget.method`，避免根据查单响应猜测产品。 |
 | 退款与渠道观察 | `PreparedChannelRefund`、`PaymentObservation`、`RefundObservation` | 保留原付款或退款关联、金额、观察来源和回执标识。 |
 | 渠道身份、通知与账单 | `ChannelBindingRevision`、`ChannelNotificationInput`、`VerifiedChannelNotification`、`VerifiedChannelStatement` | 输入与已核验结果使用各自类型，实际核验由渠道适配器处理。 |
 | 动作快照 | [`ChannelActionCodec`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-execution/src/main/java/io/github/loadup/payment/execution/codec/ChannelActionCodec.java) | 通过已装配的 codec 读写带类型和校验值的内部动作快照。 |
@@ -55,6 +55,8 @@ var submission = paymentChannelGateway.recover(recovery);
 Payment 领域定义 Gateway，应用层编排本地事务与渠道调用。基础设施把 Gateway 接到 [渠道适配器](../payment-channel/#architecture)，后者负责厂商协议、验签、解密和账户核验。动作 codec 的接口在本工件，渠道模块提供实现，Payment 基础设施负责持久化动作快照。付款和退款状态、凭据装配、恢复任务及事务由 [Payment 服务](../payment/#architecture) 管理。
 
 ### 首提、恢复与证据
+
+[`ChannelSubmissionRejected`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-execution/src/main/java/io/github/loadup/payment/execution/error/ChannelSubmissionRejected.java) 仅表示首次提交在调用支付网络前已明确拒绝。渠道适配器只能在本地准备或参数校验阶段产生该异常，禁止包装网络调用、响应解析和查证异常。
 
 - [`ChannelPaymentIdentity`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-execution/src/main/java/io/github/loadup/payment/execution/model/ChannelPaymentIdentity.java) 关联付款、attempt、品牌、原绑定修订、账户作用域和渠道请求号。后续查证沿用这些标识及原金额，路由更新适用于后续新交易。
 - [`PreparedChannelPayment`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-execution/src/main/java/io/github/loadup/payment/execution/model/PreparedChannelPayment.java) 携带原 attempt 元数据及准备输入引用，首提资格由 Payment 执行门禁决定。[`ChannelPaymentRecovery`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-execution/src/main/java/io/github/loadup/payment/execution/model/ChannelPaymentRecovery.java) 只携带查证需要的元数据。付款恢复走查询语义，退款恢复可在核验及渠道幂等条件满足时以原身份重试同一笔退款。
