@@ -39,7 +39,7 @@ title: "LoadUp BOM"
 当前仅提供依赖版本管理，仓库没有直接使用它的运行时代码；采用自定义脚本的消费工程需按 [Groovy 6 变更说明](https://groovy-lang.org/releasenotes/groovy-6.0.html)
 验证语法和行为。
 
-嵌入式 Tomcat 的 core、EL、WebSocket 和 Jasper 由 Spring Boot BOM 统一管理，当前版本为 11.0.27。
+嵌入式 Tomcat 的 core、EL、WebSocket 和 Jasper 由 Spring Boot BOM 统一管理，当前版本为 11.0.29。
 
 LoadUp BOM 将 Jackson 3 统一管理为 3.2.4，Jackson 2 跟随 Spring Boot BOM 的 2.21.8。两代共用的 `jackson-annotations`
 固定为 2.22。SpringDoc 3.2.1 和 Swagger Core 3.0.0 使用 Jackson 3。
