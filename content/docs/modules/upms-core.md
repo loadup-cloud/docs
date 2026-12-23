@@ -9,7 +9,7 @@ sidebar:
 用户、角色、权限和部门的领域模型、应用服务与默认持久化适配。`core` 在同一 JAR 内保留 `domain`、`app` 和
 `infrastructure` 包边界。
 
-`AccountSecurityService` 提供本人安全概览、按用户 ID 查询登录历史以及使用旧密码修改密码的应用入口。HTTP 适配见
+`AccountSecurityService` 提供本人安全概览、按用户 ID 查询登录历史以及使用旧密码修改密码的应用入口。登录历史按登录时间倒序，同一时间按记录 ID 倒序。每次请求的总数和当页记录取自同一快照。HTTP 适配见
 `loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。创建用户和修改资料时可设置启用（1）或禁用（0），锁定操作使用专用接口。默认连续失败 5 次后临时锁定 30 分钟，到期后在密码登录时解除。管理员手动锁定不会因超时自动解除，解锁禁用账号后仍需单独启用。新密码强度使用
 `loadup.modules.upms.security.password-strength`，默认 `normal`。宿主配置 ConfigCenter binder 后，该键可动态更新。
 
@@ -183,6 +183,8 @@ Client Service / Web Controller → 应用服务编排 → 领域服务 / Gatewa
 
 ### 用户分页与关联装配
 
+`UserService.getUserById(IdQuery)` 和 `getUserById(String)` 都在公开入口开启独立的只读 `REPEATABLE_READ` 事务。用户资料、直接角色和部门名称来自同一个快照。创建和更新用户时直接在写事务内装配返回值，保留本次写入的资料和角色变化。
+
 `UserService.queryUsers` 在独立的只读可重复读事务内执行计数、分页和关联查询。外层未提交的写入在本次查询中不可见。单页内数据一致，跨请求翻页期间发生的增删仍可能影响 OFFSET 的位置。
 
 自定义 `UserGateway` 使用 `search(PageQuery, Filter)` 替代原分页重载。计数和记录共享筛选谓词，默认 JDBC 查询通过 `POSITION` 匹配字面子串，列表不读取密码散列。排序字段从枚举映射为固定 SQL。
@@ -202,6 +204,12 @@ Client Service / Web Controller → 应用服务编排 → 领域服务 / Gatewa
 角色编辑在同一事务内按 ID 顺序锁定角色与移动目标。创建和移动时沿父链加锁校验环路，移动后逐层锁定子角色，仅写层级和更新时间。自定义 `RoleGateway` 需实现 `lockForUpdate`、`updateProfile`、`lockPermissionIds` 和 `lockDepartmentIds`，锁持续到事务结束。直接权限及自定义部门在角色锁内读取当前关联、比较预期集合，只对新增项检查启用状态并锁定目标，保留项沿用原关联 ID。
 
 用户编辑、独立授权、撤销和删除以用户行锁串行化。自定义 `RoleGateway.replaceUserRoles` 必须在锁内读取当前直接角色，核对预期集合后只写差量。列表和详情通过 `User.isActive()` 输出 `canAssignRoles`，通过同一组锁定与过期标记计算 `canAssignRolesWhenEnabled`。用户编辑先更新启停状态，再处理角色差量。仅新增时在用户锁内重新检查启用、未锁定、账号和凭据均未过期，并按 ID 排序对新增角色取得共享锁，直到事务结束。角色删除先锁角色并检查子角色与成员。用户删除由 `UserGateway.deleteById` 在用户锁内清理关联。用户和角色引用部门时都使用共享锁，避免两个入口互相等待部门和角色的排他锁。
+
+### 登录历史分页
+
+`LoginLogGatewayImpl` 的五个分页方法各自开启只读 `REQUIRES_NEW` 事务，隔离级别为 `REPEATABLE_READ`。总数和当页记录共享快照，超过末页仍返回实际总数。独立请求之间的新增或清理可能使偏移量分页的位置变化。登录日志统一按 `login_time DESC, id DESC` 排序。
+
+个人历史查询使用 `user_id` 等值过滤。PostgreSQL 和 MySQL 的初始脚本以 `idx_login_user_time_id (user_id, login_time DESC, id DESC)` 替换原用户单列索引，保留按时间清理和按状态筛选的独立索引。已有库升级时需评审索引替换与 Flyway 校验和。
 
 ### 账号写入与锁定
 
