@@ -48,6 +48,22 @@ loadup:
 `AuthenticationService.login` 是内部身份校验接口；HTTP 登录由 web 的 authserver 适配完成。需要预置用户注册与 RBAC HTTP 接口时，
 再引入 `loadup-modules-upms-web`；也可以直接在应用 Controller 中调用 UPMS 服务。
 
+### 自助注册
+
+默认关闭。启用前先创建并启用注册部门，按需准备低权限角色。示例中的 ID 和角色编码需替换为宿主实际值。
+
+```yaml
+loadup:
+  modules:
+    upms:
+      registration:
+        enabled: true
+        default-department-id: "10001"
+        default-role-code: ROLE_USER
+```
+
+启用时必须配置部门 ID。省略 `default-role-code` 表示不授予角色。注册时部门必须存在且启用。若配置了角色，角色也必须存在且启用，分配失败将回滚用户写入。邮箱和手机号不会自动验证。HTTP 放行与请求示例见 [Web 注册](../upms-web/#自助注册)。
+
 业务代码注入 `AccessCheckService`，调用
 `check(new AccessCheckCommand(userId, permissionCode, ownerUserId, departmentId))`
 。结果默认拒绝；仅当有效角色授予该权限，且该角色的数据范围匹配资源属性时放行。`@PreAuthorize` 可校验静态权限，资源级 ABAC
@@ -63,6 +79,12 @@ loadup:
 | 令牌签发与刷新          | `loadup-components-oauth-server-core`                     |
 | Bearer 验签             | `loadup-components-oauth-server-core`                     |
 | 方法级授权              | `loadup-components-authorization`                         |
+
+## 授权读取
+
+使用 Spring 管理的 `AccessCheckFacade`、`PermissionFacade` 和 `UserSensitiveReadFacade`。每次资源判定、用户权限查询、菜单读取及敏感资料授权分别使用独立的只读可重复读事务。登录成功后重新检查账号是否可用，并在同一个授权快照里组装直接角色和继承权限。已签发令牌的有效期不变。
+
+已有事务中的调用会挂起外层事务，读取已提交数据。需要立即看到授权变更时，请在变更提交后发起查询。连接池容量需考虑嵌套调用期间的额外连接。
 
 ## 敏感数据展示与明文读取
 
@@ -135,6 +157,10 @@ loadup:
 移动请调用 `POST /upms/department/move`，传入 `deptId` 和 `newParentId`。移至顶级时传字符串 `"0"`。移动同步更新所有后代的层级。
 删除用户时会清空该用户负责的所有部门的负责人字段。部门和其他成员保留。
 
+## 用户查询
+
+超级管理员通过 `POST /api/upms/user/list` 查询用户。例如 `{"keyword":"张","deptId":"10001","status":1,"page":1,"size":20}`。跨账号、昵称、姓名搜索使用 `keyword`，`username` 只筛选账号。详见[用户分页契约](../upms-client/#用户分页)。结果保留直接分配的停用角色，联系方式仍按 WebMVC 规则脱敏。
+
 ## 用户角色分配
 
 只有可用账号才能新增启用的角色。停用、锁定或过期的账号可保留和移除已有角色。停用的角色可以保留，移除后不能重新授予，直至角色启用。
@@ -194,6 +220,14 @@ UPMS 与其他业务一致发布 `client`、`core`、`web` 三个 JAR。`core` �
 `UserService.changePassword` 的旧密码校验、编码与持久化；登录记录通过既有 `LoginLogGateway` 按本人 ID 分页读取。HTTP 层只从已验证
 JWT 的 `LoadUpUser.userId` 取当前用户，不从请求读取用户 ID。`UpmsTokenController` 将服务端远端 IP
 传入认证服务，成功及已知用户名的失败尝试写入登录日志。临时锁定到期后允许在认证时解锁；管理员手动锁定必须手动解除。
+
+自助注册由 `AuthenticationService.register` 检查宿主策略及请求，使用服务端部门和可选角色构造 `UserCreateCommand`，在同一事务内调用 `UserFacade.createUser`。默认 JDBC 实现在插入前锁定启用部门，新增授权时锁定并复核角色。角色分配失败会回滚用户写入。管理员创建用户独立于注册开关。
+
+### 授权快照
+
+应用入口通过 `@AuthorizationSnapshot` 开启独立的 `REPEATABLE_READ` 只读事务。角色、权限、部门和用户来自同一事务数据源。直接调用领域服务不会自动开启快照。单次判定可以看到并发提交前或提交后的完整规则，后一次判定重新取快照。
+
+登录凭证校验及登录记录在授权读取之前完成。敏感资料读取先在快照中加载目标用户和执行者并完成判定，结束快照后独立提交审计，最后转换已授权的目标对象。不会在审计后重新读取目标资料。
 
 ### 边界
 
