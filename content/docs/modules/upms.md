@@ -64,6 +64,8 @@ loadup:
 
 启用时必须配置部门 ID。省略 `default-role-code` 表示不授予角色。注册时部门必须存在且启用。若配置了角色，角色也必须存在且启用，分配失败将回滚用户写入。邮箱和手机号不会自动验证。HTTP 放行与请求示例见 [Web 注册](../upms-web/#自助注册)。
 
+OAuth 首次登录与普通注册共用 `loadup.modules.upms.registration`。关闭注册后，已绑定的有效账号仍可登录，未绑定身份无法开户。启用后，两种入口使用相同的默认部门和初始角色。不会凭邮箱或手机号自动关联已有账号。
+
 业务代码注入 `AccessCheckService`，调用
 `check(new AccessCheckCommand(userId, permissionCode, ownerUserId, departmentId))`
 。结果默认拒绝；仅当有效角色授予该权限，且该角色的数据范围匹配资源属性时放行。`@PreAuthorize` 可校验静态权限，资源级 ABAC
@@ -224,6 +226,8 @@ JWT 的 `LoadUpUser.userId` 取当前用户，不从请求读取用户 ID。`Upm
 传入认证服务，成功及已知用户名的失败尝试写入登录日志。临时锁定到期后允许在认证时解锁；管理员手动锁定必须手动解除。
 
 自助注册由 `AuthenticationService.register` 检查宿主策略及请求，使用服务端部门和可选角色构造 `UserCreateCommand`，在同一事务内调用 `UserFacade.createUser`。默认 JDBC 实现在插入前锁定启用部门，新增授权时锁定并复核角色。角色分配失败会回滚用户写入。管理员创建用户独立于注册开关。
+
+OAuth 登录先在本地事务外换取令牌并读取提供方资料。若已有绑定，检查账号状态并记录登录。未绑定时，`OAuthRegistrationService` 在同一事务内创建用户、分配初始角色并写入绑定。两种注册入口共用 `RegistrationPolicy` 和 `UserProvisioning`。若并发注册触发唯一性冲突，当前事务回滚后仅按原提供方与 openId 重查绑定，再按已有账号处理。
 
 ### 授权快照
 

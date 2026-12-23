@@ -31,6 +31,8 @@ sidebar:
 
 [自助注册](../upms/#自助注册) 默认关闭。通过 `loadup.modules.upms.registration` 配置初始部门和可选角色。启用后使用 Bean Validation 校验 Facade 请求，Boot 自动装配提供 `jakarta.validation.Validator`，手工装配时也需提供该 Bean。
 
+自定义 `OAuthProvider` 仅在提供方明确确认当前联系方式时设置 `OAuthUserInfo.builder().email(address).emailVerified(true)` 或 `mobileVerified(true)`。缺少证明时默认为未验证。GitHub 公开资料中的邮箱不授予验证状态。邮箱和手机号按自助注册规则校验，空白值按缺失处理。更换联系方式会清除原验证标记。
+
 默认验证码存储为有界本地缓存。跨副本共享时配置 `loadup.modules.upms.verification.store=redis`，按[验证码存储](../upms/#验证码存储)引入 Redis 并设置共享密钥。
 自定义装配且不加载持久化自动配置时，需自行提供 `VerificationCodeStore`。
 
@@ -210,6 +212,12 @@ Client Service / Web Controller → 应用服务编排 → 领域服务 / Gatewa
 `LoginLogGatewayImpl` 的五个分页方法各自开启只读 `REQUIRES_NEW` 事务，隔离级别为 `REPEATABLE_READ`。总数和当页记录共享快照，超过末页仍返回实际总数。独立请求之间的新增或清理可能使偏移量分页的位置变化。登录日志统一按 `login_time DESC, id DESC` 排序。
 
 个人历史查询使用 `user_id` 等值过滤。PostgreSQL 和 MySQL 的初始脚本以 `idx_login_user_time_id (user_id, login_time DESC, id DESC)` 替换原用户单列索引，保留按时间清理和按状态筛选的独立索引。已有库升级时需评审索引替换与 Flyway 校验和。
+
+### OAuth 首次开户
+
+`OAuthLoginStrategy.authenticate` 挂起外层事务，完成提供方调用及绑定查询。独立 Spring Bean `OAuthRegistrationService` 在本地事务中读取注册策略，委托 `UserProvisioning` 校验资料、保存账号并写入初始角色，最后保存绑定。自定义用户、角色和绑定 Gateway 须加入同一事务，绑定须保证 `(provider, open_id)` 唯一。保存失败会回滚全部写入。重查未找到原绑定时拒绝登录。
+
+外部身份必须非空且不超过 128 个字符，不截断 openId。可选昵称、头像和 unionId 为空或超出存储上限时忽略。验证结论仅用于新用户的对应联系方式，已有绑定登录不覆盖本地资料。
 
 ### 账号写入与锁定
 

@@ -14,6 +14,12 @@ Admin BFF 使用面向 ProductCenter 的 SERVICE 令牌管理目录及合约。A
 - 交易准入：`/api/internal/v1/productcenter/admissions/authorize`、`/detail`。
 - 额度发布与回执：`/api/internal/v1/productcenter/management/limit-publications/**`。
 
+## 分笔付款与全额退款
+
+启用退款且仅支持全额退款时，若允许多笔付款，须使用 `CLOSE` 并满足 `refund.windowSeconds > order.maxWaitSeconds + order.extensionMaxSeconds`。例如最长初始等待 24 小时，最多再延期 2 小时，退款窗口必须超过 26 小时。建议为结果确认和退款申请留出额外时间。
+
+`KEEP_PENDING` 没有收款期限上限。仅支持全额退款时，须启用 `payment.maxSuccessfulPaymentsEnabled` 并将 `payment.maxSuccessfulPayments` 设为 1。发布或新单准入时，不符合条件的配置会被拒绝。上线前请核对已有合约。
+
 ## 构建与发布
 
 启动模块为 `loadup-pay-productcenter-bootstrap`，默认端口 8080，`local` profile 为 8085。配置 `PRODUCTCENTER_JDBC_*`、固定部署标识、JWT issuer/JWKS，以及调用 MerchantCenter、LimitCenter 的服务凭证。Flyway 读取 ProductCenter 业务迁移及 Framework 的 Task 和 Sequence 迁移。 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-bootstrap/src/main/resources/application.yml) · [本地配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-bootstrap/src/main/resources/application-local.yml)
@@ -101,5 +107,7 @@ product_contract_limit_publication 保存来源字段、冻结载荷、Task 绑�
 ### 商业策略编译
 
 CommercialPolicyParser 位于 domain/policy，不依赖 Spring/Jakarta Validator 或公开 DTO。ValidatedCommercialPolicy 保留原 ResolvedConfiguration 和来源，包含订单、付款、费用、退款、通知、额度、渠道七类不可变片段。完整发布和新单准入都在原合约/资格/ACTIVE 检查位置调用统一解析，原幂等回放不进入新解析。
+
+启用退款且只允许全额退款时，解析器按生效的成功付款次数上限识别分笔能力。未限次数或上限大于 1 时，调用共享的 `UnpaidOrderAction.collectionEndsBeforeRefundExpiry`，要求最长初始等待加累计延期严格短于退款窗口，且到期关单。相等时首笔可能已失效。比较采用减法避免时长求和溢出。不满足时抛出 `PRODUCT_UNSUPPORTED_POLICY`。
 
 AcquiringTermsCompiler 只核对真实发布引用并投影条款，CommercialPolicyConverter 使用 runtime 的 MapStruct Spring 配置，原 Validator 保留为应用边界补充。LimitPolicyCompiler 只消费 LimitPolicy 与受信 tenant/payee，保留范围 ID、八组规则和 v1 哈希，不读其他片段或伪造激活。内部片段不写入公开快照；现有 client DTO、compilerVersion/schemaVersion、codec、存储与 acquire/payment 消费模型不变。
