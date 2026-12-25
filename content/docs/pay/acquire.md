@@ -135,6 +135,30 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 | 领域模型 | [README](../acquire-domain/) | [ARCHITECTURE](../acquire-domain/#architecture) |
 | 基础设施 | [README](../acquire-infrastructure/) | [ARCHITECTURE](../acquire-infrastructure/#architecture) |
 
+## 退款任务恢复
+
+收到 `LoadUpAcquireRefundTaskFailed` 后，在 Acquire 库只读查询原任务。以下示例使用默认表前缀。
+
+```sql
+SELECT id, task_type, biz_id, attempts, next_execute_at
+FROM loadup_task
+WHERE status = 'FAILED' AND task_type IN (
+    'pay.acquire.refund.dispatch.v1', 'pay.acquire.refund.limit.v1',
+    'pay.acquire.refund.project.request.v1', 'pay.acquire.refund.project.allocation.v1',
+    'pay.acquire.refund.project.summary.v1')
+ORDER BY updated_at, id;
+```
+
+| 任务 | kind | 重试前查证 |
+|---|---|---|
+| dispatch | REFUND_DISPATCH | Payment 可用，前序子单已完成。若回调已使原分配终结，重排仅确认原任务，不再请求 Payment |
+| limit | REFUND_LIMIT_RESTORE | 原付款额度确认已完成，LimitCenter 可用 |
+| project 下的三类快照 | REFUND_PROJECTION | Realtime 已恢复，保留原投递 ID 和版本 |
+
+由授权运维服务 POST `/api/acquire/operations/recovery/tasks/detail`，传入表中 kind、`subjectId=id` 和 `generation=0`。仅当返回 `retryable=true` 时调用同路径下的 `retry`，保留上述参数，用详情的 nativeTaskId、attempts、nextExecuteAt 填写 expectedTaskId、expectedAttempts、expectedNextExecuteAt，提供 requestKey 和查证原因 reason。响应丢失时复用相同参数和请求键。RETRIED 只确认重排，须继续核对业务结果。
+
+Payment 已取得退款结果但未送达 Acquire 时，按 [Payment 失败恢复任务](../payment/#失败恢复任务) 重试 FINANCIAL_DELIVERY。不要重新创建退款。
+
 ---
 
 <a id="architecture"></a>
@@ -312,6 +336,8 @@ targets/signing-identities 是受控不可变版本且绑定商户，首次解�
 
 通知 Task 的业务键为 `deliveryId:rowVersion`。首次窗口内每次发送许可都同时递增行版本和尝试次数，沿用原有任务键。耗尽和补发继续递增版本，旧任务不再领取新窗口的许可。对同一投递，行版本减去本轮尝试次数标识所在窗口，迟到的旧窗口结果不能确认或耗尽新窗口。
 
+微信 H5 直付在写入新建单意图前校验 H5_SCENE，付款在创建新分配前校验场景输入。提供场景时两个入口均先校验终端 IP。缺少场景时先识别原请求，避免阻断历史幂等回放。支付宝 H5 仍允许无交互输入。
+
 ### 后台任务与人工重试
 
 | 任务 | 绑定与作用 |
@@ -319,6 +345,8 @@ targets/signing-identities 是受控不可变版本且绑定商户，首次解�
 | `pay.acquire.payment.intent.progress` | paymentId.generation；恢复原已提交付款意图 |
 | `pay.acquire.order.deadline` | orderId.deadlineVersion；CLOSE 登记关单，KEEP_PENDING 保持可续付 |
 | `pay.acquire.order.close.progress` | orderId.closeIntentRowVersion；续办原父门禁及子付款游标 |
+
+[退款任务恢复](./#退款任务恢复)按原生任务 ID 定位。详情在只读快照内校验，重试先锁订单再读原任务，核对路由、业务键、商户和观察值。派发核对原指令和前序子单，已终态不再派发。额度恢复校验成功证据与原收款，允许后续退款已推进累计值。投影沿用原信封和版本，由 Realtime 判定重复及过期。
 
 handler 校验原 RUNNING 任务、代次、attempts、租约及业务归属。游标与唯一后继同事务提交，旧代/已完成幂等跳过。任务 FAILED、租约到期或 INPUT_REQUIRED 均不提供未收款证明，也不释放占用。
 
