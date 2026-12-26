@@ -14,7 +14,7 @@ Payment 拥有付款、attempt、渠道退款执行、渠道绑定和路由事�
 
 - 内部 HTTP：安全输入、付款受理/查证/关闭、父订单围栏、attempt 启动、付款结果；主路径为 `/api/internal/v1/payment/operations/`，另有 captures/statements/verifications。见 client 架构。
 - 渠道退款执行使用 `POST /api/internal/v1/payment/refund-executions/{accept,detail}`。Acquire 以已冻结的退款分配 ID 幂等提交和读取执行结果，专用权限为 `pay:payment:refund-execution`。
-- 运维 HTTP：POST `/api/payment/operations/recovery/tasks/detail` 检查原任务，`tasks/retry` 在准确观察前提下审计并重试 FAILED 任务；POST `/api/payment/operations/recovery/unknown/list` 查询 UNKNOWN 付款、待查证的 CLOSING 付款和 UNKNOWN 子退款。需要受信运维 SERVICE 及对应权限。
+- 运维 HTTP：POST `/api/payment/operations/recovery/tasks/detail` 检查原任务，`tasks/retry` 在准确观察前提下审计并重试 FAILED 任务；POST `/api/payment/operations/recovery/unknown/list` 查询 UNKNOWN 付款、待查证的 CLOSING 付款和 UNKNOWN 和 PROCESSING 子退款。需要受信运维 SERVICE 及对应权限。
 - `ChannelBindingController`、`RoutingProfileController` 提供绑定/路由管理；`PaymentChannelCallbackController` 接收 Acquire 经内部地址转交的通知，并按原付款绑定验签。
 - 后置对账通过独立 `PaymentCaptureHttpService`、`PaymentStatementHttpService`、`PaymentVerificationHttpService` 提供封存快照、账单下载及只读查证，不直接执行差错资金处置。
 
@@ -127,6 +127,15 @@ H5 链接或 JSAPI 凭证到期后，下一次付款恢复任务会查证并尝�
 UPMS 用户通过 Admin 的 `POST /api/admin/payment/recovery/tasks/failed` 查询，提交 `kind`（`COLLECTION`、`REFUND_CHILD`、`FINANCIAL_DELIVERY` 或 `PROJECTION_DELIVERY`）、`limit`（1–100）和可选的 `afterTaskId`。下一页使用响应中的 `nextTaskId`。付款和子退款返回当前代、业务仍未终结的 `FAILED` 任务。资金投递和投影投递返回允许重放的 `FAILED` 任务，即使付款或退款已经终结。
 
 `/detail` 查看单个任务。`REFUND_CHILD` 使用 Payment 的渠道退款执行 ID 作为 `subjectId`。这两类投递使用原生任务 ID 作为 `subjectId`，`generation` 固定为 0，`businessKey` 为原投递 ID。`FINANCIAL_DELIVERY` 可重排付款落账、额度结算、风控结果及渠道退款执行结果投递。退款结果的业务键为 `executionId.version`，重排前核对原退款执行及版本，不重新发起渠道退款。`PROJECTION_DELIVERY` 可重放付款快照投递。重试保留原始任务载荷及接收端幂等键。`/retry` 提交原 `kind`、`subjectId`、`generation`，将列表中的 `nativeTaskId`、`attempts` 和 `nextExecuteAt` 分别填入 `expectedTaskId`、`expectedAttempts` 和 `expectedNextExecuteAt`，并提供稳定的 `requestKey` 和 `reason`。查看和重试分别要求 `pay:payment:recovery:read` 和 `pay:payment:recovery:retry`。Payment 重新核对原任务及业务状态后重排同一任务，重复请求返回已有回执，金融结果仍由原恢复处理器判定。经 Admin 提交重试时，Payment 将已认证的 UPMS 操作员 ID 与原任务、请求键及决定同事务保存。同一操作员可重放原请求，其他操作员复用该请求键会收到幂等冲突。
+
+## 首次提交调度
+
+默认新付款的第零代任务为 `pay.payment.collection.initial`，每实例两个专用执行线程。后继仍走
+`pay.payment.collection.progress`。默认轮询与空闲间隔均为 1 秒。两种任务共用同一游标、执行许可和运营恢复入口。
+分阶段部署时可先设置 PAYMENT_SEPARATE_INITIAL=false，待消费者全部就绪后启用。若按 task-type 分进程运行，
+需同时部署 initial 和 progress 消费者。回滚应先关闭新任务生成，处理完存量 initial 任务再移除消费者。
+
+子退款查询和 refund 库存以首次提交时间为计时起点，沿用 firstUnknownAt 游标。正常轮询不重置等待时间。升级仅提示核对，资金占用仍由终态证据决定。失败任务仅统计当前未完成代次及非终态业务，缺失订单或游标、非终态业务游标异常完成单独计入 integrity。
 
 ---
 
@@ -298,7 +307,7 @@ RecoveryExecutionMetrics 使用共享 MeterRegistry，不建立私有 SimpleMete
 
 ### 存量观测与升级查证
 
-库存分为 UNKNOWN 付款、UNKNOWN 子退款和待查证的 CLOSING 付款。进入 CLOSING 保留首次未知时间，此前没有 UNKNOWN 记录时从关单开始计时。运营列表返回当前状态，指标以 `payment_closing` 标识关单库存。金额为名义金额。采样由后台定期执行，不在 Prometheus scrape 时查库。当前适配通过参数化 Spring JDBC 聚合；以首次 UNKNOWN 时间判断 REVIEW/URGENT，缺失、过期或未初始化库存不能伪装为零。
+库存分为 UNKNOWN 付款、UNKNOWN 和 PROCESSING 子退款和待查证的 CLOSING 付款。进入 CLOSING 保留首次未知时间，此前没有 UNKNOWN 记录时从关单开始计时。运营列表返回当前状态，指标以 `payment_closing` 标识关单库存。金额为名义金额。采样由后台定期执行，不在 Prometheus scrape 时查库。当前适配通过参数化 Spring JDBC 聚合；退款按首次提交时间、付款按首次未知或关单时间判断 REVIEW/URGENT，缺失、过期或未初始化库存不能伪装为零。
 
 采样同时统计 `FAILED` 的付款恢复、退款恢复及结果/投影交付任务，分别映射固定类别 `COLLECTION`、`REFUND`、`DELIVERY`，导出 `loadup.payment.recovery.inventory.failed.count` 与 `failed.oldest.age`（最老 `updated_at` 年龄）。FAILED 只表示原生任务技术重试耗尽，不等于付款未收款或退款发生；告警只提供只读 FAILED 列表、原任务详情与审计重试入口，不自动改单、释放额度或伪造资金结论。
 

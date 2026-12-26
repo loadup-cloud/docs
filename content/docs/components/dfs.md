@@ -107,3 +107,5 @@ loadup-components-dfs
 普通 PUT 签名使用条件写入，分片签名绑定 S3 Upload ID、片号和长度。服务端核对 S3 分片目录中的片号、大小与 ETag，
 再完成分片上传。业务归档使用带源对象 ETag 条件的 S3 服务端复制，目的键固定为
 `<key-prefix>/resources/<reference-type>/<reference-id>/<token>`。保留源对象直到其上传会话过期并经过清理缓冲。
+
+普通上传由 binder 分配对象 ID，在写入前调用 `reserve(provider, fileId)`。回调失败必须停止写入。File 模块用该回调独立保存上传意图。自定义 binder 必须实现双参数 upload 并与宿主一同升级。

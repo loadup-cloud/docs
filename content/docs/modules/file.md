@@ -32,7 +32,7 @@ ID。适用于单体应用中的附件、头像和导出文件。
 API。
 
 `requestDeletion` 将无引用文件置为 `PENDING_DELETE`，事务提交后调用 `cleanup` 删除 DFS 对象并标记 `DELETED`。DFS 清理失败时可调用
-`cleanupPending(limit)` 重试。需要自动清理的应用可用已有调度组件定期调用它。没有租户上下文时使用 `__default__`。
+`cleanupPending(limit)` 重试。宿主启用 Scheduler 后，`file.resource.cleanup` 每分钟重试删除并回收超期上传。
 
 Web API 与配置见 [Web 适配说明](../file-web/)，设计见 [ARCHITECTURE.md](./#architecture)。
 
@@ -131,12 +131,14 @@ sequenceDiagram
     participant DFS as DFS binder
     participant DB as PostgreSQL
     App->>File: 上传文件
+    DFS->>File: 分配对象 ID
+    File->>DB: 独立登记 UPLOADING
     File->>DFS: 保存文件字节
-    File->>DB: 保存业务 ID 与对象映射
+    File->>DB: 条件发布 ACTIVE 或 STAGED
     alt 元数据提交成功
         File-->>App: 返回业务文件 ID
     else 元数据写入失败
-        File->>DFS: 尝试删除已写入对象
+        File->>DB: 由扫描器核对已提交状态
         File-->>App: 返回失败
     end
 ```
@@ -146,10 +148,10 @@ sequenceDiagram
 `file_resource` 记录业务 ID 与 DFS storage ID、所有者、文件名、大小、类型、provider、状态和时间戳，不含 `tenant_id` 行列；
 `file_resource_reference` 记录业务引用，唯一键避免同一关联重复。引用增加与删除申请都先锁定文件行，再检查状态或引用计数，从而阻止“删除检查后又加引用”的竞态。
 
-上传先完成 DFS 写入，再保存元数据。元数据写入失败或所属事务回滚时，File 尝试补偿删除 DFS 对象。
+上传时挂起外层事务，先独立登记 UPLOADING 再写入 DFS。恢复外层事务后按对象 ID 和 provider 条件发布。提交结果未知时保留记录，避免误删已发布对象。
 事务内请求清理时，File 在提交后从事务外读取已提交的记录，再删除 DFS 对象并置为 `DELETED`。
 清理失败保留 `PENDING_DELETE`，可通过 `cleanupPending` 重试。批量清理在业务事务外运行，只处理已提交的删除意图。
-若上传补偿失败，按日志中的 DFS 对象 ID 核查并清理孤儿对象。
+启用 Scheduler 后，file.resource.cleanup 每分钟认领超过 24 小时的 UPLOADING 和 STAGED 并重试 PENDING_DELETE。外层事务上传要求连接池有独立连接余量。
 
 ### 安全与部署
 

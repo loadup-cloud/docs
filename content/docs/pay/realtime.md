@@ -48,6 +48,8 @@ title: "Realtime 交易投影"
 - 服务实现的[接入](../realtime-service/)与[设计](../realtime-service/#architecture)。
 - 启动装配的[接入](../realtime-bootstrap/)与[设计](../realtime-bootstrap/#architecture)。
 
+订单金额状态改用 amountStatus。UNAVAILABLE 表示未取得退款汇总，OUT_OF_SYNC 表示退款金额领先已付金额，CONSISTENT 表示当前快照金额可相容。状态不代表已完成对账。
+
 ---
 
 <a id="architecture"></a>
@@ -81,7 +83,7 @@ Acquire 在对应业务事务内登记完整快照，Payment 在付款生命周�
 
 订单原始已付金额取 Acquire 订单快照。订单退款汇总携带累计已退与预占，按独立版本推进，累计已退单调递增。净收为原始已付减累计已退。申请详情在认证商户范围内读 `realtime_trade_refund_request_projection`，逐笔分配按退款主单 ID 分页。
 
-缺汇总时 refunded/net/refundSourceVersion 为 null。不同来源暂不同步、退款额领先订单 paid 时保留两者版本、实际净额（可为负）和 amountsConsistent=false；不裁零，不改变原金额或提供 availableToPay。
+缺汇总时 refunded/net/refundSourceVersion 为 null。不同来源暂不同步、退款额领先订单 paid 时保留两者版本、实际净额（可为负）和 amountStatus=OUT_OF_SYNC；不裁零，不改变原金额或提供 availableToPay。
 
 查询使用本地只读一致快照，时间范围左闭右开、业务创建时间和稳定 ID 倒序；通用分页约束见 [commons-dto](../../commons/loadup-commons-dto/)。不锁主交易库。
 
