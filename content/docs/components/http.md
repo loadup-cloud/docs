@@ -137,8 +137,7 @@ Boot RestClient 定制/Observation，保留 TLS Bundle、DNS 地址策略及无�
 仅接受非 `SUCCESS`、`status=F`、data 为空且合法大写码，经 `RemoteErrorMapper` 白名单映射本地码后抛出
 `RemoteBusinessException`，未命中时使用调用方 fallback，调用方仍按依赖失败或恢复路径处理。异常只保留 `remoteCode`
 和本地 `ResultCode`，不保留远端文案、响应正文或 cause；任意异常消息不能伪造远端结果码。畸形或状态/数据不一致的
-信封返回 `RESPONSE_DECODING` 的 `HttpCallException`。`HttpServiceResponses.requiredData/resultCode` 仅为外部 Web
-`SuccessResponse` 兼容保留，并委托同一解包规则。
+信封返回 `RESPONSE_DECODING` 的 `HttpCallException`。
 
 HTTP 非 2xx（含 3xx）抛出安全的 `HttpCallException`，不暴露原响应正文：401/403 为 `REMOTE_AUTH`，5xx 为
 `REMOTE_SYSTEM`，413 为 `SIZE_LIMIT`，其他非 2xx 为 `RESPONSE_DECODING`（内部业务拒绝不使用非 2xx）。连接与超时
@@ -212,7 +211,7 @@ PowerJob/Task；不能让多个组件重复包装重试。
 ```shell
 mvnd clean test -pl loadup-components/integration/loadup-components-http -am \
   -Dmaven.test.skip=false -DskipTests=false -Dskip.unit.tests=false \
-  -Dtest=HttpTemplateTest,HttpPoolMetricsTest,HttpServiceClientsTest,ServiceInvokerTest,HttpServiceResponsesTest,HttpClientDefaultsTest,HttpAutoConfigurationTest,HttpTargetPolicyTest,HttpConfigurationContractTest \
+  -Dtest=HttpTemplateTest,HttpPoolMetricsTest,HttpServiceClientsTest,ServiceInvokerTest,HttpClientDefaultsTest,HttpAutoConfigurationTest,HttpTargetPolicyTest,HttpConfigurationContractTest \
   -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dspotbugs.skip=true
 ```
 
@@ -395,8 +394,7 @@ CONNECTION/TIMEOUT/TRANSPORT，其中超时或无响应是未知结果；协议�
 SERIALIZATION，401/403 为 REMOTE_AUTH，413 为 SIZE_LIMIT。远端文案、响应正文与 cause 不进入异常，任意异常消息不参与
 码解析；不提供全局业务码重映射，也不把认证、系统或传输失败降为业务拒绝。
 
-`HttpServiceResponses.requiredData/resultCode` 仅用于兼容外部 Web `SuccessResponse` 消费，委托同一 ServiceResult
-校验与远端码受限规则；内部服务接口直接使用 ServiceInvoker。成功但空 data 的协议不支持。
+内部服务接口直接使用 ServiceInvoker。成功但空 data 的协议不支持。
 
 声明式路径通过标准 configureMessageConverters / JacksonJsonHttpMessageConverter 绑定原 JsonMapper；
 其余 Boot 定制与非 JSON 转换保留。共享 JSON 定制关闭 ACCEPT_FLOAT_AS_INT，阻止金额、版本、计数和序号的静默截断。
