@@ -8,9 +8,9 @@ sidebar:
 
 Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-client:0.0.1-SNAPSHOT`。
 
-本模块定义 Realtime 投影接收和交易查询所需的 Facade、DTO、查询对象、结果码及 `RealtimeHttpService`。acquire/payment 投影生产方依赖本模块提交完整事件信封；查询调用方依赖本模块请求交易读模型。调用方需配置 Realtime 服务地址和目标 audience 对应的服务令牌；商户主体被限定到自身 merchant_id，具备权限的 SERVICE 主体可全局查询并用可选 payeeMerchantId 过滤。
+本模块定义 Realtime 投影接收和交易查询所需的 Facade、DTO、查询对象、结果码、`RealtimeHttpService` 与 `MerchantTradeQueryHttpService`。acquire/payment 投影生产方依赖本模块提交完整事件信封；查询调用方依赖本模块请求交易读模型。调用方需配置 Realtime 服务地址和目标 audience 对应的服务令牌；商户主体被限定到自身 merchant_id，具备权限的 SERVICE 主体可全局查询并用可选 payeeMerchantId 过滤。
 
-投影 API 为 POST `/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；退款子单、汇总和退款主单由 Acquire 提交投影，支付投影由 Payment 提交。交易查询为 POST `/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。内部投影接口通过 `@InternalApi` 返回 `ServiceResult<ProjectionAckDTO>`，业务失败为 HTTP 200 `ServiceResult`，系统失败 5xx，认证/授权失败 401/403；Java Facade 返回 DTO 并以 `CommonException` 表达业务失败。业务事实和来源版本定义见 `loadup-pay-contracts-events`。
+投影 API 为 POST `/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；退款子单、汇总和退款主单由 Acquire 提交投影，支付投影由 Payment 提交。公开交易查询为 POST `/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`；Admin 等内部调用使用 `MerchantTradeQueryHttpService` 定义的 POST `/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。内部投影和内部交易查询接口均通过 `@InternalApi` 返回 `ServiceResult`（交易查询分页为 `ServiceResult<PageDTO<...>>`），业务失败为 HTTP 200 `ServiceResult`，系统失败 5xx，认证/授权失败 401/403；内部交易查询仅允许具备 `pay:realtime:trade:read` 的 SERVICE 主体。Java Facade 返回 DTO 并以 `CommonException` 表达业务失败。业务事实和来源版本定义见 `loadup-pay-contracts-events`。
 
 客户端请求、响应与 ACK 约束见[HTTP 契约架构](./#architecture)、[Realtime 服务架构](../realtime/#architecture)和[Pay 总体架构](../#architecture)。
 
@@ -28,6 +28,6 @@ producer 不是认证身份。显式来源版本 0 合法，缺失/null 版本�
 APPLIED、DUPLICATE、STALE 的 ACK 与 source/projected version、accepted 不改写；原 receipt/投影在本地事务中提交。
 
 acquire/payment 的 infrastructure 注册标准代理，目标按应用名约定 http://realtime:8080，逐次获取服务凭证，在事务外发送原完整快照。
-交易退款查询由 `MerchantTradeQueryHttpService.refundRequest` 定义，`TradeRefundRequestDetailQuery` 的 `payeeMerchantId` 是可选过滤，并要求唯一的退款查询键（`refundRequestId` 或 `merchantRefundNo`）；未指定商户的 SERVICE 全局查询只能按 `refundRequestId` 定位。 [查询示例与验收](../realtime/#退款查询)
+交易查询由 `MerchantTradeQueryHttpService` 定义，内部路径为 POST `/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。分页方法返回 `ServiceResult<PageDTO<...>>`，详情方法返回 `ServiceResult<DTO>`；服务端使用 `@InternalApi`，业务拒绝为 HTTP 200 `ServiceResult`，系统失败 5xx，认证/授权失败 401/403，并额外要求 SERVICE 主体与 `pay:realtime:trade:read`。`TradeRefundRequestDetailQuery` 的 `payeeMerchantId` 是可选过滤，并要求唯一的退款查询键（`refundRequestId` 或 `merchantRefundNo`）；未指定商户的 SERVICE 全局查询只能按 `refundRequestId` 定位。 [查询示例与验收](../realtime/#退款查询)
 
-订单、支付和退款列表属于公开 Web 查询，通过 `MerchantTradeQueryHttpService.TradePageReply` 接收 HTTP 200 下的两种响应。成功时保留数据数组和分页信息，业务失败时按调用方白名单映射错误码。服务端继续返回 Web `PageResponse` 或 `FailureResponse`；客户端不自动重试，超时不转换为普通查询失败。
+公开商户查询 `/api/realtime/trades/**` 仍由 bootstrap Controller 返回 Web `SuccessResponse`、`PageResponse` 或 `FailureResponse`，不经过 `MerchantTradeQueryHttpService`。内部查询客户端不自动重试，超时不转换为普通查询失败。
