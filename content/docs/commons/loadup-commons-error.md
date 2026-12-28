@@ -6,6 +6,8 @@ title: "LoadUp Common Error"
 
 提供独立于 Spring、Jackson、DTO 和 ORM 的错误契约，生产代码仅依赖 JDK。
 
+技术故障枚举实现 `TechnicalResultCode`，让协议适配层能区分基础设施故障和业务拒绝。
+
 ## 接入
 
 通过 LoadUp BOM 管理版本，按需引入：
@@ -47,6 +49,8 @@ envelope 与 JSON 映射仍由 commons-dto/WebMVC 提供。
 
 <a id="architecture"></a>
 ## 设计与实现
+
+`TechnicalResultCode` 继承 `ResultCode`，仅标记故障类别。具体 HTTP 状态由协议适配层决定，commons-error 保持纯 JDK 依赖。
 
 ### 职责与依赖
 

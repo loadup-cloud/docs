@@ -7,6 +7,8 @@ title: "HTTP"
 使用 Spring `RestClient` + Apache HttpClient 5 调用外部 API 和应用间 HTTP 服务。通过命名客户端与操作配置组织目标地址和协议参数，提供同步调用、原始响应和受限流式下载。沿用
 Boot 的 RestClient 定制、Jackson 配置及 HTTP Observation。
 
+`HttpCallException.Kind` 实现 `TechnicalResultCode`。本地保留超时等具体分类，内部 HTTP 边界统一返回 500 和 `SYS_ERROR`。
+
 ## 引入
 
 ```xml
@@ -282,6 +284,8 @@ service-id 默认调用方 spring.application.name，audience 默认目标应用
 
 <a id="architecture"></a>
 ## 设计与实现
+
+调用方通过 `HttpCallException.Kind` 保留本地诊断信息。收到下游 HTTP 500 时，Service Client 将其归为 `REMOTE_SYSTEM`，跳过业务错误码映射。
 
 ### 定位与技术栈
 

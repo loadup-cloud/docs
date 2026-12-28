@@ -11,6 +11,8 @@ Controller 显式返回 `SuccessResponse`/`PageResponse`，成功响应包含 `r
 `ServiceResult<PageDTO<T>>`），不进入 Web 信封处理。内部路径判定和配置由 runtime 的 `InternalApiPathMatcher` 统一提供，
 Resource Server 与 WebMVC 共用同一 Bean。`@ProtocolResponse` 入口保持原生协议。
 
+内部接口检查异常链前 16 层。遇到 `TechnicalResultCode` 或 `SYS_ERROR` 时统一返回 HTTP 500 和 `SYS_ERROR`，避免上游将依赖超时判为业务拒绝。
+
 ## 引入
 
 ```xml
@@ -212,6 +214,8 @@ loadup:
 <a id="architecture"></a>
 ## 设计与实现
 
+WebMVC 通过 commons-error 的 `TechnicalResultCode` 识别依赖故障，无需在生产代码中依赖 HTTP 客户端。
+
 ### 职责与边界
 
 提供 Spring MVC 响应、可配置 HTTP 响应头策略、错误处理和可选 HTTP 入口兜底策略的独立模块。
@@ -320,7 +324,7 @@ PARAM_ILLEGAL，未知异常返回 SYS_ERROR。异常日志只记录类型，不
 
 内部服务 Controller 在类上标注 `@InternalApi`，直接返回 `ServiceResult` 或 `ServiceResult<PageDTO<T>>`，不写 try-catch。
 `InternalExceptionHandler` 以最高优先级处理内部入口：CommonException 的业务失败返回 HTTP 200 的 `ServiceResult` 失败态，
-`SYS_ERROR` 返回 HTTP 500，参数绑定、Validation 与报文读取错误返回 HTTP 200 `PARAM_ILLEGAL`，未知异常返回 HTTP 500
+技术故障和 `SYS_ERROR` 返回 HTTP 500，参数绑定、Validation 与报文读取错误返回 HTTP 200 `PARAM_ILLEGAL`，未知异常返回 HTTP 500
 `SYS_ERROR`；Spring Security 异常继续交回安全过滤链。内部请求超过大小限制返回 HTTP 413 + `ServiceResult` PARAM_ILLEGAL。
 `ApiErrorController` 接管容器错误时，内部路径的 400/405/415 映射 `PARAM_ILLEGAL`（HTTP 200），404 映射 `NOT_FOUND`
 （HTTP 200），401/403 保留 HTTP 状态并返回 UNAUTHENTICATED/ACCESS_DENIED，其他 5xx 保留 HTTP 状态并返回 `SYS_ERROR`；
