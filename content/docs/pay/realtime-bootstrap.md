@@ -12,7 +12,7 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-bootstrap:0.0.1-SNAPS
 
 启动需提供 `REALTIME_JDBC_URL`、`REALTIME_JDBC_USERNAME`、`REALTIME_JDBC_PASSWORD`、`JWT_ISSUER_URI`、`JWT_JWK_SET_URI`、`DEPLOYMENT_CODE` 和 `DEPLOYMENT_DATABASE_SCHEMA`。入站 audience 默认取应用名 `realtime`。Flyway 仅扫描 `db/migration/pay/postgresql/realtime`。`REALTIME_ACQUIRE_SERVICE_ID` 和 `REALTIME_PAYMENT_SERVICE_ID` 默认分别为 `acquire`、`payment`，用于限制投影生产方身份。
 
-内部投影 POST 接口：`/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；订单由 Acquire 投影，支付由 Payment 投影，退款子单/汇总/主单由 Acquire 投影。商户读接口：`/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。投影方使用服务凭证，不转发商户令牌；查询使用真实认证商户主体。此读模型不提供资金裁定或可付余额。
+内部投影 POST 接口：`/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；订单由 Acquire 投影，支付由 Payment 投影，退款子单/汇总/主单由 Acquire 投影。商户读接口：`/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。投影方使用服务凭证，不转发商户令牌；查询依据真实认证主体，商户令牌限定到自身 merchant_id，具备权限的 SERVICE 令牌可全局查询并按可选商户过滤。此读模型不提供资金裁定或可付余额。
 
 运行和 HTTP 边界见 [bootstrap 架构](./#architecture)、[Realtime 服务架构](../realtime-service/#architecture)及[Pay 总体架构](../#architecture)。
 
@@ -27,7 +27,7 @@ Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-bootstrap:0.0.1-SNAPS
 
 - `TradeProjectionController` 接收五类投影快照，并委托 `TradeProjectionFacade`。
 - `MerchantTradeQueryController` 提供订单详情及订单、付款、退款分页查询。
-- Resource Server 校验 JWT 签名、issuer、audience 和有效期。投影服务身份按真实认证主体校验，不能仅信任事件 envelope 的 producer 标签；商户查询由认证主体中的 merchant_id 限定范围。
+- Resource Server 校验 JWT 签名、issuer、audience 和有效期。投影服务身份按真实认证主体校验，不能仅信任事件 envelope 的 producer 标签；交易查询依据认证主体授权：商户令牌限定到 merchant_id，具备读取权限的 SERVICE 令牌可全局查询并用可选商户过滤。
 
 内部投影请求体上限由配置设为 32 MiB，投影消息 DTO 自身另有大小和字段校验。业务接口使用 JSON 请求及标准响应，Actuator 对外仅暴露 health、prometheus。
 

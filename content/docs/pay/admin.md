@@ -76,9 +76,9 @@ Admin 代理 realtime 的交易投影查询，下列路由均为 POST，所需�
 | `/api/trades/detail` | 按订单号读取订单投影和退款汇总 |
 | `/api/trades/refund-requests/detail` | 按 `refundRequestId` 或 `merchantRefundNo` 二选一查询退款业务主单 |
 
-订单、支付和退款列表保留 Realtime 的分页结果。授权失败时返回 `REALTIME_QUERY_FORBIDDEN`，请核对查询商户与令牌授权范围。成功响应缺少数据或分页信息时返回 `HTTP_RESPONSE_DECODING`。
+订单、支付和退款列表保留 Realtime 的分页结果。查询请求的 `payeeMerchantId` 可选，用于缩小到指定商户；省略时由 Realtime 按调用主体授权范围查询。授权失败时返回 `REALTIME_QUERY_FORBIDDEN`。未指定商户的 SERVICE 查询只能按全局唯一的 `refundRequestId` 查询退款主单，按 `merchantRefundNo` 查询会返回参数错误。成功响应缺少数据或分页信息时返回 `HTTP_RESPONSE_DECODING`。
 
-查询范围由服务端配置 `loadup.admin.trade.merchant-id`（环境变量 `REALTIME_MERCHANT_ID`）固定，Admin 覆盖请求中的收款商户，不接受客户端自报商户身份。Admin 不直连 realtime，而是通过 Gateway 的 `/api/realtime/trades`（`PAY_GATEWAY_BASE_URL`）访问，并用 Service Auth 获取令牌：注册 `realtime` 的 `service-id` 为 `trade-query`，令牌身份为 MERCHANT_APP，商户为同一配置值；OAuth 客户端 `trade-query.default.realtime` 需在 OAuth server 预置。`V20261208000000__trade_query_permissions.sql` 声明菜单与动作权限。
+Admin 不绑定固定商户，也不直连 realtime，而是通过 Gateway 的 `/api/realtime/trades`（`PAY_GATEWAY_BASE_URL`）访问，并用 Service Auth 获取 `admin.default.realtime` 的 SERVICE 令牌。OAuth server 需预置该注册并授予 `pay:realtime:trade:read`。UPMS 角色是否具备 `pay:realtime:trade:read` 决定操作员能否使用交易查询；商户令牌仍被 Realtime 限定到令牌 `merchant_id`，跨商户查询只对具备该权限的 SERVICE 主体开放。`V20261208000000__trade_query_permissions.sql` 声明菜单与动作权限。
 
 ## Payment 恢复运营
 
@@ -118,7 +118,7 @@ Pay Admin 是单模块可执行应用，Maven 工件 `loadup-pay-admin` 同时�
 
 Admin 验证 UPMS 登录令牌和动作权限，随后向 OAuth server 获取目标受众的 Admin SERVICE 令牌。各管理服务验证服务令牌和动作 scope。Admin 审计记录 UPMS 用户 ID，各服务使用独立数据库。
 
-`TradeQueryManagementController` 复用同一模式，但 realtime 要求商户身份：Admin 以 `loadup.admin.trade.merchant-id` 覆盖查询中的收款商户，并用 `trade-query.default.realtime` 的 MERCHANT_APP 令牌调用 Gateway 的 `/api/realtime/trades`，请求的商户范围由 Admin 注入，网关转发到 Realtime。退款主单查询支持退款主单 ID 或商户退款号。
+`TradeQueryManagementController` 复用同一模式，以 `admin.default.realtime` 的 SERVICE 令牌调用 Gateway 的 `/api/realtime/trades`，不绑定固定商户。UPMS 角色授予 `pay:realtime:trade:read` 后，操作员可按可选 `payeeMerchantId` 过滤或跨商户查询交易投影；Realtime 按认证主体区分后端全局服务和商户范围。退款主单查询支持退款主单 ID 或商户退款号，未指定商户时需使用全局唯一的退款主单 ID。
 
 ### UPMS 和数据库
 
