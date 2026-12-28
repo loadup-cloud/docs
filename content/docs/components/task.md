@@ -35,6 +35,8 @@ public class ExpireHandler implements TaskHandler {
 
 Handler 在领取事务提交后执行；自行调用业务事务并检查业务状态，外部调用设置超时。正常返回表示成功，异常触发技术重试。业务仍未完成时登记下一代任务，不把下一轮业务轮询视为本次技术失败。
 
+外部调用前可用 `TaskExecution.requireLeaseBudget(now, leaseUntil, reserve, errorCode)` 计算可用时长。传入已核验的租约截止时间和非负提交预留。剩余租约小于或等于预留时抛出指定错误码，调用方决定后续处理。
+
 ## 观测
 
 启用 Micrometer 时暴露全局 `loadup.task.pending`、`loadup.task.failed`、`loadup.task.oldest.age`，并为每个已注册
@@ -236,6 +238,8 @@ GuardedTaskHandler 在执行期间接收 TaskLeaseGuard。每次业务写事务�
 手动 claim 调用方可在自己的同数据源可写事务中直接调用 `JdbcTaskRepository.requireOwner(Claim)` 复用同一 lease 校验，令牌或租约失效时抛异常；常规业务仍应使用 GuardedTaskHandler。
 
 领取时，task_ready 按类型定位到期待处理任务，task_reclaim 按类型定位租约过期任务，task_lease 支持跨类型过期扫描。两类候选统一按 next_execute_at、id 排序。PostgreSQL 用语句开始时间筛选候选，写入和验权仍读取实时数据库时钟。MySQL 直接按 task_type 列的 utf8mb4_0900_bin 排序规则做区分大小写的匹配。
+
+`TaskExecution.requireLeaseBudget` 只按传入的时间计算预算，保留亚毫秒精度。它不读取时钟、不验证所有权、不续租。业务方仍要核对当前领取记录，在写入前按原有令牌和数据库时钟校验租约。
 
 ### 观测
 
