@@ -39,7 +39,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 | `/api/acquire/payments/direct-pay/recover` | `pay:acquire:direct-pay:recover` 及 create/read/payment:recover |
 | `/api/cashier/order/summary`、`/api/cashier/payments/{start,progress,recover}` | 对应订单会话 capability，不接受商户身份替代 |
 | `/api/acquire/notifications/{detail,page}` | `pay:acquire:notification:read`，当前实际 merchant_id |
-| `/api/acquire/notifications/{wake,wakes,redeliver-refund}` | 配置的运维 SERVICE，具有 `pay:acquire:notification:manage` |
+| `/api/acquire/notifications/{wake,wakes,redeliver}` | 配置的运维 SERVICE，具有 `pay:acquire:notification:manage` |
 | `/api/acquire/operations/recovery/tasks/{detail,retry}` | `pay:acquire:recovery:read/retry`，配置的运维 SERVICE |
 
 商户入口接受 MERCHANT_APP 和 MERCHANT，均须携带商户归属。MERCHANT 的 sub 必须等于 merchant_id。订单继续绑定原调用主体，部署标识由本地配置提供。
@@ -101,11 +101,11 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 - 商户通知列表只读取投递元数据，保留原有筛选、分页和排序。详情、投递和重试仍读取完整记录。列表与详情的响应均不包含通知正文。
 - 人工唤醒超时后请使用相同身份和原请求参数重试。发送许可登记前若租约不足，Task 会按技术重试策略处理，不消耗商户通知次数。技术重试耗尽时需检查失败任务和剩余投递窗口。
 
-### 补发已耗尽的退款通知
+### 补发已耗尽的商户通知
 
-先完成所有 Acquire 实例升级，再用运维 SERVICE 调用 `/api/acquire/notifications/page` 或 `detail` 核对商户、事件、投递状态和 `rowVersion`。仅 `EXHAUSTED` 的 `RefundSucceeded`、`RefundFailed` 和 `RefundRequestCompleted` 支持补发。已过期但仍处于 INIT 或 PENDING 的记录先执行 `wake`，重新查询状态和版本。商户可能已收到原通知，请先核对签收情况、目标配置和按 `eventId` 去重的能力。
+先完成所有 Acquire 实例升级，再用运维 SERVICE 调用 `/api/acquire/notifications/page` 或 `detail` 核对商户、事件、投递状态和 `rowVersion`。六类商户通知均支持在 `EXHAUSTED` 后审计补发。已过期但仍处于 INIT 或 PENDING 的记录先执行 `wake`，重新查询状态和版本。商户可能已收到原通知，请先核对签收情况、目标配置和按 `eventId` 去重的能力。
 
-对每条确认需要补发的记录，向 `POST /api/acquire/notifications/redeliver-refund` 提交如下请求，示例值须换成实际投递 ID、当前版本和独立操作键。
+对每条确认需要补发的记录，向 `POST /api/acquire/notifications/redeliver` 提交如下请求，示例值须换成实际投递 ID、当前版本和独立操作键。
 
 ```json
 {
@@ -170,6 +170,10 @@ Payment 已取得退款结果但未送达 Acquire 时，按 [Payment 失败恢�
 重试沿用原事件和投递 ID，无需重新发起付款。
 
 收银台不提供默认签名密钥。部署前在各环境独立配置 `ACQUIRE_CHECKOUT_SECRET`，缺失时配置检查及启动失败。轮换时保留尚有有效会话的旧版本。首次收款与版本 0 的零退款汇总投递同事务登记。
+
+每个环境都需显式设置 ACQUIRE_CHECKOUT_PAGE_URL，使用对应网关的 HTTPS /checkout 地址。dev 发布校验对照本地 Gateway hostname，test 和 prod 需先创建 loadup-pay-checkout HTTPRoute，deploy.py 在发布前核对快照中的地址与路由主机。
+
+商户通知使用每实例两个专用线程，同一商户在每实例最多一个在途发送。许可登记前检查路由、客户端与签名组件。同商户忙时在原窗口内延后 1 秒登记新任务，不消耗投递次数。配置故障由原任务技术重试，耗尽后在窗口内用 wake 恢复。旧接口 redeliver-refund 已替换为 redeliver，调用方与服务同步升级。
 
 ---
 
@@ -344,7 +348,7 @@ targets/signing-identities 是受控不可变版本且绑定商户，首次解�
 
 查询仅返回授权范围元数据。wake 要求受信主体、原 rowVersion、稳定 requestKey 和原因，调度变化与审计回执同事务；只处理原期限/次数内缺失或可恢复任务，不抢占 RUNNING/PENDING，不加速未来退避，不复活 ACKED/EXHAUSTED/过期投递。过期或次数耗尽且后继已到期时，wake 在审计事务中将未完成记录修正为 EXHAUSTED，不补发。最后一次许可仍在等待确认时返回 WAITING。
 
-仅 [退款通知补发](./#补发已耗尽的退款通知) 可在投递行锁内把已耗尽的退款通知重置为 INIT。补发与 wake 共用运维鉴权、版本检查和幂等回执，摘要区分操作类型。持久化原事件、正文、策略和已冻结的路由指纹，按原策略重置本轮次数和期限。新窗口从操作时间与原下次尝试时间的较晚者开始，投递更新、Task 登记和审计回执同事务提交。
+[商户通知补发](./#补发已耗尽的商户通知) 可在投递行锁内把已耗尽的商户通知重置为 INIT。补发与 wake 共用运维鉴权、版本检查和幂等回执，摘要区分操作类型。持久化原事件、正文、策略和已冻结的路由指纹，按原策略重置本轮次数和期限。新窗口从操作时间与原下次尝试时间的较晚者开始，投递更新、Task 登记和审计回执同事务提交。
 
 通知 Task 的业务键为 `deliveryId:rowVersion`。首次窗口内每次发送许可都同时递增行版本和尝试次数，沿用原有任务键。耗尽和补发继续递增版本，旧任务不再领取新窗口的许可。对同一投递，行版本减去本轮尝试次数标识所在窗口，迟到的旧窗口结果不能确认或耗尽新窗口。
 
