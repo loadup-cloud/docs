@@ -13,6 +13,8 @@ Resource Server 与 WebMVC 共用同一 Bean。`@ProtocolResponse` 入口保持�
 
 内部接口检查异常链前 16 层。遇到 `TechnicalResultCode` 或 `SYS_ERROR` 时统一返回 HTTP 500 和 `SYS_ERROR`，避免上游将依赖超时判为业务拒绝。
 
+错误分派按原请求路径和已记录的处理器注解决定响应协议。内部入口的普通请求体和 multipart 超限均返回 HTTP 413。
+
 ## 引入
 
 ```xml
@@ -217,6 +219,8 @@ loadup:
 WebMVC 通过 commons-error 的 `TechnicalResultCode` 识别依赖故障，无需在生产代码中依赖 HTTP 客户端。
 
 ### 职责与边界
+
+`ApiPathMatcher.resolve` 优先识别原生协议，再判断内部标记和路径，最后区分普通 Web API 和其他路径。容器错误处理对一次分派只分类一次。
 
 提供 Spring MVC 响应、可配置 HTTP 响应头策略、错误处理和可选 HTTP 入口兜底策略的独立模块。
 

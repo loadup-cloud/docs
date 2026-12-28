@@ -9,6 +9,8 @@ Boot 的 RestClient 定制、Jackson 配置及 HTTP Observation。
 
 `HttpCallException.Kind` 实现 `TechnicalResultCode`。本地保留超时等具体分类，内部 HTTP 边界统一返回 500 和 `SYS_ERROR`。
 
+消费方只需本地错误码时，使用 `ServiceInvoker.invokeLocal(call, mapper, fallback)`。需要按远端码分支时保留 `invoke`。
+
 ## 引入
 
 ```xml
@@ -295,6 +297,8 @@ service-id 默认调用方 spring.application.name，audience 默认目标应用
 框架组织命名操作，渠道 SDK 和协议适配仍由业务选择；组件不承担入站路由、渠道状态机或支付幂等。
 
 ### 调用流程
+
+`invokeLocal` 将远端拒绝映射为本地 `CommonException` 并保留 cause，原样传播技术异常和已有本地异常，其他运行时异常附带原因转为 fallback。预算、凭据和事务边界由调用方控制。
 
 ```mermaid
 flowchart TD

@@ -176,6 +176,8 @@ flowchart TD
 
 ### 启动与数据
 
+本地初始化按角色编码构造 `RolePageQuery`。创建设备示例授权时同时限制角色状态为启用，角色初始化使用不可变的 `RoleCreateCommand`。
+
 Boot 显式装配 Framework 的 Task、Sequence 和 Modules 方言目录。组件维护 DDL，宿主绑定表前缀和固定 schema。Database 为 Spring Data JDBC 和 Spring JDBC 提供同一事务连接。
 
 2026-12-15 本地 OrbStack 空库验证：PostgreSQL 19 与 MySQL 8.0 分别执行 11 个 Flyway 12.11.0 迁移（Framework task/sequence 与 9 个 Modules 方言迁移），三张组件表各创建一次，Flyway 历史无旧宿主迁移。手工 SQL 在另两个空库各创建 49 张表，其中三张组件表各一份且不写 Flyway 历史；手工库另含 `dfs_file`、`kms_key_file`、`kms_secret`、`loadup_global_unique`，Boot 当前未装配这些表的 Flyway 位置。

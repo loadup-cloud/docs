@@ -6,6 +6,8 @@ title: "Loadup Common DTO"
 
 提供通用响应、分页、金额值、事件信封和通用校验，不依赖 ORM、MapStruct 或 Spring 运行库。
 
+可选时间过滤条件使用 `BusinessTime.normalize(value)`，空值保持为空。
+
 ## 引入
 
 ```xml
@@ -142,6 +144,8 @@ Web 分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, 
 ```
 
 ### 扩展契约
+
+`normalize` 将 OffsetDateTime 按同一瞬间转换到业务时区，保留目标偏移量，不经过无时区的本地时间。
 
 - [`DTO`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-commons/loadup-commons-dto/src/main/java/io/github/loadup/commons/dto/DTO.java)：由实现方或调用方按接口定义对接。
 - [`ResultCode`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-commons/loadup-commons-error/src/main/java/io/github/loadup/commons/result/ResultCode.java)：由实现方或调用方按接口定义对接。

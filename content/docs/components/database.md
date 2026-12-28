@@ -6,6 +6,8 @@ title: "Database 组件接入手册"
 
 提供 Spring Data JDBC 和 Spring JDBC 集成、PostgreSQL / MySQL 固定库、事务及业务 ID 分配。每个部署选择一种数据库，宿主负责数据源、驱动和业务迁移。
 
+用 `TransactionGuard.requireWritable(jdbc, error)` 检查写事务，`requireActive(jdbc, error)` 检查读写均可的事务，`requireAbsent(error)` 限制事务外调用。
+
 ## Maven 依赖
 
 导入 Framework BOM 后添加运行时组件。
@@ -179,6 +181,8 @@ flowchart TD
 预分配 ID 且预填 createdAt 的历史记录会被 isNew 判为已有记录。确需导入时使用 JdbcAggregateTemplate.insert 并保留原创建时间。更新已有记录应先加载聚合，避免丢失创建时间。仅插入列约束保护数据库中的值，调用方修改过的对象需重新读取才能取得库中原值。多时钟宿主为共享 Clock 指定 @Primary，租约时钟独立注入。JdbcAuditingIT 覆盖单笔、批量、显式导入、多时钟及手写 SQL。
 
 ### 事务
+
+`TransactionGuard` 仅检查当前线程的事务状态和 `NamedParameterJdbcTemplate` 数据源绑定，不创建、挂起或提交事务。要求严格只读时，调用方另行校验只读标志。
 
 宿主按模块配置 Repository 扫描。两种访问路径共用 DataSource 和 Spring JDBC 事务管理器。Spring Data JDBC 聚合写入由自动审计维护创建和更新时间，业务 Gateway 显式设置 ID 和业务时间；手写 SQL 显式维护审计时间和业务时间。条件更新保持原子 SQL 和影响行数检查，不以自动审计替代。需要逻辑删除的表声明自己的业务状态和 SQL 条件。
 

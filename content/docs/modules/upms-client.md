@@ -8,6 +8,8 @@ sidebar:
 
 UPMS 对外 DTO、Command 与 Query 契约。
 
+角色创建、密码修改与重置、角色和用户分页使用 record。Java 调用示例为 `RolePageQuery.builder().roleCode("ADMIN").build()`，读取字段使用 `query.roleCode()`。
+
 ## 引入
 
 ```xml
@@ -143,6 +145,8 @@ Web → App → Domain Gateway → Infrastructure；认证适配连接 UPMS 凭�
 接口模块固定业务侧依赖方向；实现与默认基础设施位于 `loadup-modules-upms-core`。
 
 ### 扩展契约
+
+`UserPageQuery` 和 `RolePageQuery` 在构造时补齐页码 1、每页 20 条和各自排序默认值。构造器保留扁平 JSON 字段，分页合法性仍由校验注解与 `pagination()` 检查。密码和验证码仅用于输入。
 
 - [`AccessCheckFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AccessCheckFacade.java)
   ：由实现方或调用方按接口定义对接。

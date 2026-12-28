@@ -7,6 +7,8 @@ title: "Authorization"
 基于 Spring Security 标准方法安全的薄封装。引入后启用 `@PreAuthorize` 和 `@Secured`；`UserContext` 从
 `SecurityContextHolder` 读取当前用户。
 
+MVC 可用 `UserContext.requireUserId(authentication, errorCode)` 获取非空白用户 ID，失败时抛出调用方指定的错误码。
+
 ```xml
 <dependency>
   <groupId>io.github.loadup-cloud</groupId>
@@ -46,6 +48,8 @@ public void createOrder(OrderCreateCommand command) {
 ## 设计与实现
 
 ### 职责与边界
+
+显式传入的认证必须已认证且 principal 为 `LoadUpUser`。检查失败时不回退到线程上下文，服务身份和商户身份仍由各自协议校验。
 
 提供Spring Security 方法级授权能力的独立模块。
 
