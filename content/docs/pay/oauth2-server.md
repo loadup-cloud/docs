@@ -61,7 +61,7 @@ OAuthClientPolicy 是应用扩展点；Pay 策略验证 Pay 专有身份与授�
 
 OAuth server 校验 `principal_type=SERVICE`、`sub=service_id=admin` 和对应的 `pay:admin:oauth:client:*` scope。成功变更与审计记录在同一事务提交。
 
-管理操作不自动重试。创建或轮换的响应若丢失，调用方无法判断明文凭证是否已交付；先查详情，再显式轮换并安全交付新凭证。创建和轮换响应设置 `Cache-Control: no-store`。轮换立即替换单一凭证，没有宽限窗口；既有 JWT 仍有效至过期。Admin BFF 的成功、失败和拒绝请求诊断为尽力记录，不取代 OAuth 数据库中成功变更的原子审计事件。
+管理操作不自动重试。创建或轮换的响应若丢失，调用方无法判断明文凭证是否已交付；先查详情，再显式轮换并安全交付新凭证。管理 Controller 位于内部路径并使用 `@InternalApi`，返回 HTTP 200 `ServiceResult`（业务拒绝也为 HTTP 200，系统失败 5xx，认证/授权失败 401/403），Java Facade 返回 DTO 并以 `CommonException` 表达业务失败；宿主通过 `loadup.webmvc.response-headers` 为 `/api/internal/v1/oauth/clients/**` 配置 `Cache-Control: no-store`，覆盖成功、异常和鉴权失败响应。轮换立即替换单一凭证，没有宽限窗口；既有 JWT 仍有效至过期。Admin BFF 的成功、失败和拒绝请求诊断为尽力记录，不取代 OAuth 数据库中成功变更的原子审计事件。
 
 Admin 部署凭证通过 OAuth 服务库预置。管理入口拒绝创建 Admin 身份以及修改既有 Admin 注册。
 本地部署验证（2026-12-15，OrbStack dev）：`/oauth2/token` 与 `/oauth2/jwks` 在不带 `X-Tenant-Code` 时均返回 200，商户令牌含 `MERCHANT_APP`、商户 ID 与目标受众，issuer 为集群内 HTTP 地址；外部 TLS 在 Gateway 终止，详见 [ROADMAP](../../ROADMAP.md)。
@@ -93,7 +93,7 @@ Admin BFF 从 UPMS 用户的角色获取管理权限，并使用 `admin.default.
 
 OAuth server 使用本地签名 JWKSource 验证发给自身的服务令牌。部署凭证在服务库预置，生命周期管理入口禁止创建或变更 Admin 引导客户端。
 
-成功的数据变更与 OAuth 数据库中的 AuditFacade 事件在同一 TransactionTemplate 事务中完成。Admin MVC 侧成功、失败和拒绝轨迹为尽力记录。凭证 secret 不得出现在任一审计载荷。创建/轮换响应使用 `Cache-Control: no-store`，不自动重试；如果响应丢失，结果未知，通过详情查询判断状态并由操作员显式轮换恢复。单 secret 轮换无宽限窗口，已签发 JWT 仍有效到过期。
+成功的数据变更与 OAuth 数据库中的 AuditFacade 事件在同一 TransactionTemplate 事务中完成。Admin MVC 侧成功、失败和拒绝轨迹为尽力记录。凭证 secret 不得出现在任一审计载荷。管理 Controller 使用 `@InternalApi` 返回 `ServiceResult`（成功与业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403），Java Facade 返回 DTO 并以 `CommonException` 表达业务失败；`Cache-Control: no-store` 由宿主 `loadup.webmvc.response-headers` 的 `/api/internal/v1/oauth/clients/**` 规则提供，覆盖异常和鉴权失败响应；管理操作不自动重试，如果响应丢失，结果未知，通过详情查询判断状态并由操作员显式轮换恢复。单 secret 轮换无宽限窗口，已签发 JWT 仍有效到过期。
 
 Admin 通过只读 GET `/oauth2/jwks` 发布本地签名公钥，以便 OAuth server 验证管理令牌。网络策略只允许 admin 与 oauth2-server 这两个方向的内部访问边，不增加 OAuth server 公网入口。
 

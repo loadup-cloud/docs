@@ -71,7 +71,7 @@ PageResponse<FileResourceDTO> response = PageResponse.of(page);
 ```
 
 `PageDTO.map(converter::toView)` 支持展示 DTO 转换并保留分页元数据。PageResponse 实现 IResponse，WebMVC
-不重复包裹，仍支持统一展示脱敏。非分页成功响应使用 SuccessResponse，错误响应使用 FailureResponse。
+不重复包裹，仍支持统一展示脱敏。Web 非分页成功响应使用 SuccessResponse，错误响应使用 FailureResponse。
 
 ## 错误契约
 
@@ -85,13 +85,24 @@ ResultCode。FailureResponse.of (code) 或 of (code, traceId) 不接收字符串
 复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
 
 领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和
-`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回
+`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Web Controller 返回
 `PageResponse`。
 
-分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
-`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
+Web 分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
+`SuccessResponse` 用于 Web 普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
 `DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
 和载荷字段保持原有契约。
+
+## 内部服务响应
+
+`ServiceResult<T>(Result result, T data)` 是内部服务 HTTP 信封，不属于 sealed `IResponse`，也不用于 Web 响应或业务 Java
+接口。业务 Facade、本地模块和控制器委托层返回 DTO 或 JDK 值，业务失败抛 `CommonException`；Controller 只负责把结果包成
+`ServiceResult.success(data)`（要求 data 非空，不提供无参成功工厂）或由内部异常处理器转换失败。
+
+内部成功响应为 HTTP 200，`result` 为成功且 `data` 非空；业务拒绝为 HTTP 200，`result` 为失败态且 `data` 为 null；系统故障
+保留 HTTP 5xx，认证与权限失败保留 HTTP 401/403。内部信封不带 `traceId`，不携带远端文案。内部 HTTP 分页使用
+`ServiceResult<PageDTO<T>>`，JSON 为 `{result, data: {data: [...], pageInfo: {...}}}`，与 Web 平面
+`PageResponse` 区分。`ServiceInvoker` 解包成功数据、白名单映射失败码并拒绝格式异常；相关规则由 HTTP 组件实现。
 
 ## 职责迁移
 
@@ -155,9 +166,13 @@ MoneyFormatter/MoneyUtil 在 util，单向依赖此模块。数学运算、Jacks
 
 ### 分页职责
 
-PageDTO 是 Facade 的通用分页数据，不携带成功状态。PageResponse 是 HTTP 成功分页 envelope，实现 sealed IResponse，与
+PageDTO 是 Facade 的通用分页数据，不携带成功状态。PageResponse 是 Web HTTP 成功分页 envelope，实现 sealed IResponse，与
 SuccessResponse/FailureResponse 并列，字段顺序为 result、data、pageInfo。领域层保留自己的分页对象，app 的 Spring MapStruct
 Converter 映射记录和页码元数据；Web 层只包装响应或通过 PageDTO.map 做展示投影。
+
+内部服务 HTTP 使用独立 record `ServiceResult<T>` 承载 result 与 data，不在 sealed IResponse 中，不带 traceId。业务 Java
+接口不暴露任何 HTTP envelope；内部分页使用 `ServiceResult<PageDTO<T>>`，data 内才包含当前页数组和 pageInfo，与 Web
+平面 PageResponse 区分。`ServiceInvoker` 在消费方基础设施解包 ServiceResult，业务失败与协议错误不会进入业务模型。
 
 该划分减少七个业务模块的重复分页 DTO；分页 HTTP data 是列表，不再次嵌套 items/total。商户和合约前端已改用顶层
 pageInfo.totalCount。字典命令合并原有 Request 包装，直接携带 id/typeCode；Router.http 和前端请求同步改为扁平字段。
@@ -174,13 +189,21 @@ ResultCode。FailureResponse.of (code) 或 of (code, traceId) 不接收字符串
 复用规则并保留所属模块错误码。可变的 UPMS 查询在服务边界通过 `pagination()` 校验。各业务维护自己的排序白名单。
 
 领域 Gateway 返回 `io.github.loadup.commons.domain.PageResult<T>`。应用层通过 Spring 注入的 MapStruct converter 和
-`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Controller 返回
+`PageResult.map` 转换元素，使用 `PageDTO.of(result)` 保留数量、页码和每页长度。Facade 返回 `PageDTO`，Web Controller 返回
 `PageResponse`。
 
-分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
-`SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
+Web 分页 JSON 形如 `{result, data: [...], pageInfo: {totalCount, pageIndex, pageSize, ...}}`，`data` 为当前页数组。
+`SuccessResponse` 用于 Web 普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
 `DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
 和载荷字段保持原有契约。
+
+### 内部服务响应
+
+`ServiceResult<T>(Result result, T data)` 只用于内部服务 HTTP 信封。成功响应为 HTTP 200，result 为成功且 data 非空；业务
+拒绝为 HTTP 200，result 为失败态且 data 为 null；系统故障保留 HTTP 5xx，认证与权限失败保留 HTTP 401/403。工厂只接收
+ResultCode，构造时校验 result 非空；成功工厂要求 data 非空，不提供无参成功工厂。业务 Facade、应用服务和本地模块返回 DTO 或抛 CommonException，控制器负责封装。
+内部 HTTP 分页使用 `ServiceResult<PageDTO<T>>`，JSON 为 `{result, data: {data: [...], pageInfo: {...}}}`；消费方基础设施
+通过 ServiceInvoker 解包成功 data、按白名单映射远端业务码，并拒绝格式异常。
 
 ### 职责迁移
 

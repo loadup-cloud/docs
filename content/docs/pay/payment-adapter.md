@@ -14,7 +14,7 @@ sidebar:
 
 ## 使用入口
 
-宿主按自己的安全链装配此工件。[`PaymentController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentController.java)、[`PaymentChannelCallbackController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentChannelCallbackController.java) 是典型入口，路由包含 `/api/payment 与 /api/internal/v1/payment`。内部指令与渠道回调各走所属安全链。控制器负责将输入交给 Facade，回调按渠道协议返回。
+宿主按自己的安全链装配此工件。[`PaymentController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentController.java)、[`PaymentChannelCallbackController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentChannelCallbackController.java) 是典型入口，路由包含 `/api/payment 与 /api/internal/v1/payment`。内部指令与渠道回调各走所属安全链。普通 Web 管理控制器返回 `SuccessResponse`/`PageResponse`，内部付款、capture、退款执行和恢复运维控制器使用 `@InternalApi` 并返回 `ServiceResult`；响应头由宿主 `loadup.webmvc.response-headers` 配置，控制器负责将输入交给 Facade，回调按渠道协议返回。
 
 [本层架构](./#architecture) · [服务接入](../payment/)
 
@@ -25,6 +25,6 @@ sidebar:
 
 ### 职责与运行边界
 
-[`PaymentController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentController.java)、[`PaymentChannelCallbackController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentChannelCallbackController.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。内部指令与渠道回调各走所属安全链。控制器负责将输入交给 Facade，回调按渠道协议返回。 业务状态与本地事务由应用服务维护。
+[`PaymentController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentController.java)、[`PaymentChannelCallbackController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-adapter/src/main/java/io/github/loadup/payment/adapter/web/PaymentChannelCallbackController.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。内部指令与渠道回调各走所属安全链。普通 Web 管理控制器返回 `SuccessResponse`/`PageResponse`，内部付款、capture、退款执行和恢复运维控制器使用 `@InternalApi` 返回 `ServiceResult`；由宿主配置通用响应头，控制器负责将输入交给 Facade，回调按渠道协议返回。Java Facade 返回 DTO，业务失败抛 `CommonException`。 业务状态与本地事务由应用服务维护。
 
 [本层接入](./) · [服务整体设计](../payment/#architecture)

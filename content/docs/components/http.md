@@ -131,8 +131,18 @@ Boot RestClient 定制/Observation，保留 TLS Bundle、DNS 地址策略及无�
 使用同步 JSON DTO、泛型响应或 ResponseEntity；响应先有界缓存并关闭底层响应，再进入标准消息转换。
 大文件仍走现有 `download` 流式接口。接口参数显式使用 `@RequestHeader("Authorization")` 传递当次 bearer，
 或使用既有 `credential-ref` 按次读取凭证；不默认转发调用线程的安全身份，也不缓存 token。
-HTTP 非 2xx（含 3xx）抛出安全的 HttpCallException，不暴露原响应正文；HTTP 200 的业务结果可由 HttpServiceResponses.requiredData 校验成功码、状态与非空数据；失败通过 resultCode 提供格式受限的远端码，
-由调用方显式白名单映射，未知码保持依赖失败。远端文案不进入异常，任意异常消息不能伪造远端结果码。
+
+内部服务接口声明 `ServiceResult<T>` 或分页 `ServiceResult<PageDTO<T>>` 线协议，业务 Java 端口不暴露信封；
+消费方基础设施使用 `ServiceInvoker.invoke/unwrap` 解包。成功仅接受 `SUCCESS/S` 且 data 非空，返回 data；业务拒绝
+仅接受非 `SUCCESS`、`status=F`、data 为空且合法大写码，经 `RemoteErrorMapper` 白名单映射本地码后抛出
+`RemoteBusinessException`，未命中时使用调用方 fallback，调用方仍按依赖失败或恢复路径处理。异常只保留 `remoteCode`
+和本地 `ResultCode`，不保留远端文案、响应正文或 cause；任意异常消息不能伪造远端结果码。畸形或状态/数据不一致的
+信封返回 `RESPONSE_DECODING` 的 `HttpCallException`。`HttpServiceResponses.requiredData/resultCode` 仅为外部 Web
+`SuccessResponse` 兼容保留，并委托同一解包规则。
+
+HTTP 非 2xx（含 3xx）抛出安全的 `HttpCallException`，不暴露原响应正文：401/403 为 `REMOTE_AUTH`，5xx 为
+`REMOTE_SYSTEM`，413 为 `SIZE_LIMIT`，其他非 2xx 为 `RESPONSE_DECODING`（内部业务拒绝不使用非 2xx）。连接与超时
+分别归入 `CONNECTION`、`TIMEOUT`，超时或未收到响应表示结果未知，不能当作普通业务失败。
 
 代理每次在当前客户端快照中查找标准代理，完整调用期间持有快照读锁；显式 `refresh` 后原代理使用新地址/连接池，
 失败刷新保留旧快照，关闭后拒绝调用。ConfigMap 更新不会自动调用 refresh，默认随应用重启生效。
@@ -170,8 +180,9 @@ long version = http.refresh(new HttpProperties(validatedClients));
 
 ## 错误、观测与重试
 
-`HttpCallException.Kind` 区分 CONNECTION、TIMEOUT、TRANSPORT、SIZE_LIMIT、SERIALIZATION、RESPONSE_DECODING。异常不包含目标
-URL、报文或底层异常消息；HTTP 错误状态由 ResponseEntity 返回，不强制转为异常。
+`HttpCallException.Kind` 区分 CONNECTION、TIMEOUT、TRANSPORT、SIZE_LIMIT、SERIALIZATION、RESPONSE_DECODING、
+REMOTE_AUTH 和 REMOTE_SYSTEM，携带可用的 HTTP 状态码；异常不包含目标 URL、报文或底层异常消息。命名操作的原始
+`exchange` 仍可直接返回非 2xx 的 `ResponseEntity`，声明式 Service Client 按上述状态分类抛出异常。
 
 默认不记录请求/响应内容和认证头；禁止通过日志打印完整调用对象、配置或原始响应。Boot 的标准客户端 Observation 负责 Trace 和
 HTTP 指标；另有 `loadup.http.calls`，使用配置中的 client、operation 和固定 outcome 标签，不放入订单、租户或 traceId。
@@ -196,12 +207,12 @@ PowerJob/Task；不能让多个组件重复包装重试。
 
 `HttpTemplateTest` 使用本地 HTTP 服务验证协议状态、无重试与重定向、JSON、原始下载、大小限制、地址策略、URI
 编码和刷新失败保留旧配置；HttpPoolMetricsTest 覆盖池饱和、计时边界、刷新、注册失败回收与 scope 隔离。
-其余测试覆盖声明式代理、信封验证、配置与地址策略。后续恢复测试时，用户可在 Framework 根目录选择该模块及其依赖：
+其余测试覆盖声明式代理、ServiceResult 解包与失败分类、配置与地址策略。后续恢复测试时，用户可在 Framework 根目录选择该模块及其依赖：
 
 ```shell
 mvnd clean test -pl loadup-components/integration/loadup-components-http -am \
   -Dmaven.test.skip=false -DskipTests=false -Dskip.unit.tests=false \
-  -Dtest=HttpTemplateTest,HttpPoolMetricsTest,HttpServiceClientsTest,HttpServiceResponsesTest,HttpClientDefaultsTest,HttpAutoConfigurationTest,HttpTargetPolicyTest,HttpConfigurationContractTest \
+  -Dtest=HttpTemplateTest,HttpPoolMetricsTest,HttpServiceClientsTest,ServiceInvokerTest,HttpServiceResponsesTest,HttpClientDefaultsTest,HttpAutoConfigurationTest,HttpTargetPolicyTest,HttpConfigurationContractTest \
   -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.skip=true -Dspotbugs.skip=true
 ```
 
@@ -372,11 +383,20 @@ operation 表；声明式 Service Client 在首次创建时，如果同名客户
 显式配置优先于隐式客户端。刷新时保留仍然有效且未被显式配置接管的隐式客户端，重新解析默认端口并替换连接池；关闭模板时一并释放。
 隐式客户端与显式客户端使用相同的连接池、DNS 策略、指标注册和 origin 约束，不引入第二套传输。
 
-### 共享业务信封验证
+### 内部服务信封与失败分类
 
-HttpServiceResponses 复用 commons-dto 的标准信封，只有 SUCCESS/S 且非空 data 才返回业务数据。
-格式正确的失败仅保留受限 code 供消费方白名单处理；响应文案不进入异常，任意异常消息不参与码解析。
-不提供全局业务码重映射，也不把认证或传输失败降为业务拒绝。成功但空 data 的协议应另行显式定义，当前方法不接受。
+内部服务线协议使用 commons-dto 的 `ServiceResult<T>`，分页为 `ServiceResult<PageDTO<T>>`。消费方基础设施通过
+`ServiceInvoker.invoke/unwrap` 解包为 DTO；成功必须为 `SUCCESS/S` 且 data 非空，业务拒绝必须为非 `SUCCESS`、`status=F`、
+data 为空且符合稳定码格式。成功缺失 data 或其他组合均视为协议/解码错误，不以空值或默认值继续业务。
+
+四类失败保持独立：远端业务拒绝由 `RemoteBusinessException` 保留受限远端码和经 `RemoteErrorMapper` 或 fallback 得到的
+本地码；远端系统故障（HTTP 5xx）为 `HttpCallException.REMOTE_SYSTEM`；连接、通信和超时为
+CONNECTION/TIMEOUT/TRANSPORT，其中超时或无响应是未知结果；协议、JSON 和状态异常为 RESPONSE_DECODING 或
+SERIALIZATION，401/403 为 REMOTE_AUTH，413 为 SIZE_LIMIT。远端文案、响应正文与 cause 不进入异常，任意异常消息不参与
+码解析；不提供全局业务码重映射，也不把认证、系统或传输失败降为业务拒绝。
+
+`HttpServiceResponses.requiredData/resultCode` 仅用于兼容外部 Web `SuccessResponse` 消费，委托同一 ServiceResult
+校验与远端码受限规则；内部服务接口直接使用 ServiceInvoker。成功但空 data 的协议不支持。
 
 声明式路径通过标准 configureMessageConverters / JacksonJsonHttpMessageConverter 绑定原 JsonMapper；
 其余 Boot 定制与非 JSON 转换保留。共享 JSON 定制关闭 ACCEPT_FLOAT_AS_INT，阻止金额、版本、计数和序号的静默截断。

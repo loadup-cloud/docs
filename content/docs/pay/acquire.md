@@ -26,7 +26,7 @@ HTTP 客户端按 productcenter、payment、realtime、limitcenter 和 payment-c
 
 AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 productcenter 的原 JWT 由 infrastructure 的 DelegatedCredentialResolver 逐请求从当前已认证上下文解析，不保存到 Actor，不缓存或回退为 SERVICE 凭证。本地缺身份或凭证时拒绝请求，远端认证失败按依赖故障处理。 [身份与同步委托](./#身份与同步委托)
 
-以下均为 POST JSON；业务响应使用 SuccessResponse/FailureResponse，分页使用 PageResponse。完整 Command/Query/DTO 以 client 契约为准。
+以下均为 POST JSON；普通 Web 业务响应使用 SuccessResponse/FailureResponse，分页使用 PageResponse。内部事件、退款执行结果和恢复运维 Controller 使用 `@InternalApi` 并返回 `ServiceResult`；普通 Web 业务 Controller 直接返回业务响应，不返回 `ResponseEntity`，Java Facade 返回 DTO 并以 `CommonException` 表达业务失败。收银台和敏感 Acquire API 的 `Cache-Control: no-store`（收银台另含 `Referrer-Policy: no-referrer`）由宿主 `loadup.webmvc.response-headers` 按实际路径配置，覆盖成功、异常和鉴权失败响应；渠道回调和托管收银台页面保留对协议响应的控制。完整 Command/Query/DTO 以 client 契约为准。
 
 | 路径 | 权限或用途 |
 |---|---|
@@ -281,7 +281,7 @@ capability 限原订单摘要、本会话付款及进度/恢复，逐次校验 t
 - sessionStorage 在发起 HTTP 前写入并读回最小恢复信息（actionKey、金额、choice、paymentId），按租户/订单/会话隔离；不存 token、原输入或完整支付地址。存储损坏不能自动丢弃旧动作另扣。
 - 金额使用 BigInt 整数分；缺少安全数字解析时拒绝不精确大整数。服务端复核金额、次数和状态。
 - 回复丢失先 recover，已知原 paymentId 再 progress；只有 A3 收敛终态才清理动作。轮询默认 3 秒、每轮最多 30 次，后台标签暂停，人工刷新可续一轮；不以超时/返回页面判定成功失败。
-- 同源脚本/样式/API、CSP、no-store、no-referrer 与 textContent；支付链接只打开原验证的未过期 HTTPS URL，链接 referrer 为 strict-origin。跨标签/设备不承诺全局恢复。
+- 同源脚本/样式/API、CSP、no-store、no-referrer 与 textContent；收银台 API 的 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer` 由宿主 `loadup.webmvc.response-headers` 统一提供，页面与静态响应由 Controller 控制响应头；支付链接只打开原验证的未过期 HTTPS URL，链接 referrer 为 strict-origin。跨标签/设备不承诺全局恢复。
 - JSAPI 桥接只允许固定方法/参数，原生回调只触发查询，不作资金证明；托管后端渠道身份/OAuth 接线尚未完成。
 
 ### 退款业务与余额

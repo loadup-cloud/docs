@@ -127,6 +127,7 @@ loadup:
   CSV，并生成通过和拒绝行数报告。示例导入不写业务表。
 - UPMS 使用 Framework 的本地 KMS 签发和校验 JWT。通知收件箱接受用户令牌，内部异步提交接口仍要求有对应 scope 的服务令牌。
 - WebMVC 兜底链放行 `GET /actuator/health`，拒绝其余未被专用安全链匹配的请求。
+- 宿主通过 `loadup.webmvc.response-headers` 为 `/api/files/uploads`、`/api/files/uploads/*/grant`、`/api/auth/password-policy` 和 `/api/upms/user/sensitive` 配置 `Cache-Control: no-store`，覆盖成功、异常和鉴权失败响应；普通业务 Controller 直接返回 `SuccessResponse`/`PageResponse`。
 - 使用其他环境配置时，提供 `LOADUP_DB_URL`、`LOADUP_DB_USERNAME`、`LOADUP_DB_PASSWORD`、`LOADUP_DATABASE_SCHEMA`、
   `LOADUP_DEPLOYMENT_CODE`、`LOADUP_KMS_KEY_STORE`、`KMS_KEYSTORE_PASSWORD` 和 `LOADUP_JWT_ISSUER`，以及下方的存储配置。请求头
   `X-Tenant-Code` 对应该部署的 `LOADUP_DEPLOYMENT_CODE`。
@@ -185,7 +186,7 @@ Boot 显式装配 Framework 的 Task、Sequence 和 Modules 方言目录。组�
 
 ### 请求身份与后台执行
 
-UPMS 登录使用本应用签发组件生成用户 JWT，资源端验证签名、issuer、受众与时效。Web 请求中的 `X-Tenant-Code` 与部署代码校验，数据库 schema 始终由部署配置选择。内部服务必须提供相应的服务 scope，兜底安全链保留健康检查入口。
+UPMS 登录使用本应用签发组件生成用户 JWT，资源端验证签名、issuer、受众与时效。Web 请求中的 `X-Tenant-Code` 与部署代码校验，数据库 schema 始终由部署配置选择。内部服务必须提供相应的服务 scope，兜底安全链保留健康检查入口。普通业务 Controller 直接返回 `SuccessResponse`/`PageResponse`；上传创建/授权、密码策略和用户敏感信息路径的 `Cache-Control: no-store` 由宿主 `loadup.webmvc.response-headers` 统一配置，覆盖成功、异常和鉴权失败响应。
 
 Transfer 通过 `transfer.reconcile` 本地 Cron 检查归档和失联记录，transfer.execute 由 Task Worker 领取。Gotone 投递由持久化 Task Worker 领取，站内信和投递状态使用同一事务更新，邮件与短信等外部传输使用各自 Provider。
 

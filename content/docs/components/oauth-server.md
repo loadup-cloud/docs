@@ -28,6 +28,17 @@ loadup:
       audience: orders
 ```
 
+普通 Web API 的认证或授权失败返回 HTTP 200 `FailureResponse`。`/api/internal` 以及共享配置 `loadup.internal-api.path-prefixes` 匹配的内部服务 API 返回 HTTP 401/403 `ServiceResult`，错误码为 `UNAUTHENTICATED` 或 `ACCESS_DENIED`；不把内部路由放在 `/api/internal` 下时，宿主须显式配置前缀：
+
+```yaml
+loadup:
+  internal-api:
+    path-prefixes:
+      - /api/orders/operations
+```
+
+`InternalApiAutoConfiguration` 在 runtime 模块注册唯一的 `InternalApiPathMatcher`，Resource Server 和 WebMVC 共用同一规则：前缀按路径段匹配，忽略空项、去除末尾 `/`，非法前缀启动失败。安全过滤链与 MVC 错误处理不会对同一路径作出不同的内部/Web 判断。
+
 独立授权服务还需启用 `auth-server.enabled`，配置 issuer、audience、KMS signing key；启用 JDBC 时显式引入 JDBC/Flyway/数据库驱动并加入 `classpath:db/migration/framework/common/oauth2-server` 和 `classpath:db/migration/framework/{vendor}/oauth2-server`。
 协议链不读取 YAML 客户端目录。管理方通过 `OAuthClientManager` 创建和更新注册；它使用 Spring `RegisteredClient` 作为授权字段输入，并负责生成和散列客户端凭证。不要直接将此管理对象暴露为未经保护的 HTTP API；嵌入它的管理边界必须认证并授权调用者。
 
@@ -55,7 +66,7 @@ Core 包含授权端签发、资源端验证、标准 JDBC 持久化、配置绑
 
 - `loadup.security.auth-server.enabled=true`：启用 KMS 签发、JWKS/settings；缺省关闭。
 - `loadup.security.auth-server.protocol-endpoints-enabled=true`：在签发启用基础上提供通用 OAuth2/OIDC 协议链；关闭可由应用提供专用协议链，或只使用 encoder。
-- `loadup.security.resource-server.enabled=true`：只启用资源端 JWT 校验；不要求 KMS、客户端库或授权数据库。
+- `loadup.security.resource-server.enabled=true`：只启用资源端 JWT 校验；不要求 KMS、客户端库或授权数据库。认证/授权失败在普通 Web API 写 HTTP 200 `FailureResponse`，在 `/api/internal` 和共享 `loadup.internal-api.path-prefixes` 匹配的内部 API 写 HTTP 401/403 `ServiceResult`；前缀按路径段匹配，空项跳过，非法前缀启动失败。共享 `InternalApiPathMatcher` 由 runtime 的 `InternalApiAutoConfiguration` 提供，Resource Server 与 WebMVC 注入同一 Bean，保证安全过滤链和 MVC 错误/包装判断一致。
 - `loadup.security.oauth.persistence.enabled=true`：存在同源 JDBC/事务管理器及共享 Clock 时提供客户端、授权、同意记录存储；缺省关闭。
 
 Core 直接依赖 Spring Security OAuth2 库，不引入 Boot Authorization Server starter，避免仅引入组件就触发 Boot 默认授权服务装配。

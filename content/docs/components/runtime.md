@@ -49,6 +49,21 @@ tenant 概念。
 ExecutionContext/ScopedValue。WebMVC 请求校验、内部命名 HTTP 客户端和非数据库资源命名空间按需读取该常量；业务用例和
 领域模型不依赖它选择数据。
 
+## 内部 API 路径判定
+
+`InternalApiAutoConfiguration` 注册共享的 `InternalApiPathMatcher`，供 WebMVC 与资源服务器一致判断内部服务路径。内置前缀为
+`/api/internal`，宿主可通过 `loadup.internal-api.path-prefixes` 追加不以 `/api/internal` 开头的内部路由：
+
+```yaml
+loadup:
+  internal-api:
+    path-prefixes:
+      - /api/orders/operations
+```
+
+前缀按路径段匹配（去除末尾 `/`，跳过空项），并按完整 context path 前缀剥离后比较；非法前缀（不以 `/` 开头、包含 `//`、
+`..` 或首尾空白）启动失败。该方法只识别路径，不改变认证、权限或协议标记。
+
 ## 调用截止时间上下文
 
 `io.github.loadup.components.runtime.deadline.DeadlineContext` 用 JDK 25 ScopedValue 绑定基于 `System.nanoTime()` 的单调
@@ -78,6 +93,13 @@ JSON builder 定制复用 commons 的纯 Jackson 规则，mapper 实例由 Boot 
 `@Mapper(config = LoadUpMapStructConfig.class)`。该接口是编译期配置，不注册为 Spring Bean，也不加入 AutoConfiguration.imports。
 
 Runtime 将 MapStruct 标记为 optional；只使用 Clock、日志或 JSON 装配的应用不因此传递引入 MapStruct。
+
+### 内部 API 路径判定
+
+`InternalApiAutoConfiguration` 绑定 `loadup.internal-api.path-prefixes` 并注册唯一的 `InternalApiPathMatcher`。内置
+`/api/internal` 前缀与宿主追加前缀按路径段匹配，处理 context path 时只剥离完整前缀；重复前缀去重，空项跳过，非法前缀在启动时
+失败。WebMVC 的 `ApiPathMatcher` 和 Resource Server 的认证失败响应都委托同一实例，避免安全过滤链与 MVC 对内部路由产生
+不一致的响应状态或信封。
 
 ### 部署标识
 
