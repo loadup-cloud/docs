@@ -37,7 +37,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 | `/api/acquire/payments/{start,refresh,recover}` | `pay:acquire:payment:start/refresh/recover` |
 | `/api/acquire/payments/direct-pay` | create/read/payment:start/payment:recover 的组合权限 |
 | `/api/acquire/payments/direct-pay/recover` | `pay:acquire:direct-pay:recover` 及 create/read/payment:recover |
-| `/api/cashier/order/summary`、`/api/cashier/payments/{start,progress,recover}` | 对应订单会话 capability，不接受商户身份替代 |
+| `/api/internal/v1/acquire/cashier/order/summary`、`/api/internal/v1/acquire/cashier/payments/{start,progress,recover}` | Cashier 服务身份和对应订单会话 |
 | `/api/acquire/notifications/{detail,page}` | `pay:acquire:notification:read`，当前实际 merchant_id |
 | `/api/acquire/notifications/{wake,wakes,redeliver}` | 配置的运维 SERVICE，具有 `pay:acquire:notification:manage` |
 | `/api/acquire/operations/recovery/tasks/{detail,retry}` | `pay:acquire:recovery:read/retry`，配置的运维 SERVICE |
@@ -95,8 +95,9 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 会话管理详情按查询时刻返回状态。达到 `expiresAt` 时，未终结会话显示为 `EXPIRED`，已完成或取消的会话保留原状态。撤销标记独立返回，查询不写库，版本号不变。
 
-- 启用 `acquire-cashier` profile，并以 `ACQUIRE_CASHIER_H5_CHANNELS` 开通已验证的 H5 渠道；choices 与原冻结合约相交，默认目录为空。
-- 页面与 cashier API 同源，不开放 CORS；须配置可信代理还原实际客户端 IP。JSAPI 动作桥接模块可复用，托管后端的渠道身份/OAuth 尚未接通。
+- 钱包 UA、网页授权和 H5 拉起由 [Cashier](../cashier/) 处理，Acquire 根据原订单快照校验付款。
+- 内部接口要求 Cashier 服务身份以及单独的原付款会话凭证。
+- 页面与 cashier API 同源，不开放 CORS；须配置可信代理还原实际客户端 IP。客户端 UA 仅作兼容性筛选，不能授予支付权限。
 - 商户异步通知按 `loadup.modules.acquire.merchant-notifications` 配置已审核 targets、signing-identities、KMS 版本及命名 HTTP 客户端；不能由订单提供任意 URL。签名、ACK、重试及人工唤醒约束见架构文档。
 - 商户通知列表只读取投递元数据，保留原有筛选、分页和排序。详情、投递和重试仍读取完整记录。列表与详情的响应均不包含通知正文。
 - 人工唤醒超时后请使用相同身份和原请求参数重试。发送许可登记前若租约不足，Task 会按技术重试策略处理，不消耗商户通知次数。技术重试耗尽时需检查失败任务和剩余投递窗口。
@@ -198,7 +199,7 @@ Acquire 持有创单意图、订单、冻结合约、付款占用与结果回执
 
 本地 payload_hash 校验持久副本，不能冒充 productcenter 的 compiled_terms_hash。远端调用位于本地写事务之外；上下文绑定 helper 不等于只读事务。运行详情使用独立 REPEATABLE_READ 只读快照，写操作重新加锁核验。
 
-发起、冻结意图和恢复均使用 Acquire 本地的 `PaymentAcceptanceRequest`。持久化适配器通过原 `pay.acquire.payment-intent.v1` 快照读写，HTTP 适配器才构造 Payment 的 `PaymentExecuteCommand`。HTTP 路径、错误码和幂等标识保持不变。架构测试约束 Acquire app 对该远端命令的依赖。`PaymentAcceptanceHttpClient` 为每次同步 Payment 调用绑定 8s 调用方总预算（`HttpTemplate.withDeadline`），覆盖连接池等待、建连与完整响应读取；超时或传输失败映射依赖不可用且不自动重试，已白名单业务错误码保持不变，结果未知保留占用并由恢复任务按原 paymentId 查证。
+发起、冻结意图和恢复均使用 Acquire 本地的 `PaymentAcceptanceRequest`。持久化适配器通过原 `pay.acquire.payment-intent.v2` 快照读写，HTTP 适配器才构造 Payment 的 `PaymentExecuteCommand`。HTTP 路径、错误码和幂等标识保持不变。架构测试约束 Acquire app 对该远端命令的依赖。`PaymentAcceptanceHttpClient` 为每次同步 Payment 调用绑定 8s 调用方总预算（`HttpTemplate.withDeadline`），覆盖连接池等待、建连与完整响应读取；超时或传输失败映射依赖不可用且不自动重试，已白名单业务错误码保持不变，结果未知保留占用并由恢复任务按原 paymentId 查证。
 
 ### 创单与原付款意图
 
@@ -282,7 +283,7 @@ capability 限原订单摘要、本会话付款及进度/恢复，逐次校验 t
 - 金额使用 BigInt 整数分；缺少安全数字解析时拒绝不精确大整数。服务端复核金额、次数和状态。
 - 回复丢失先 recover，已知原 paymentId 再 progress；只有 A3 收敛终态才清理动作。轮询默认 3 秒、每轮最多 30 次，后台标签暂停，人工刷新可续一轮；不以超时/返回页面判定成功失败。
 - 同源脚本/样式/API、CSP、no-store、no-referrer 与 textContent；收银台 API 的 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer` 由宿主 `loadup.webmvc.response-headers` 统一提供，页面与静态响应由 Controller 控制响应头；支付链接只打开原验证的未过期 HTTPS URL，链接 referrer 为 strict-origin。跨标签/设备不承诺全局恢复。
-- JSAPI 桥接只允许固定方法/参数，原生回调只触发查询，不作资金证明；托管后端渠道身份/OAuth 接线尚未完成。
+- JSAPI 桥接只允许固定方法/参数，原生回调只触发查询，不作资金证明；微信静态码在 Cashier通过 wechat-oauth 换取 OpenID，浏览器不能指定付款身份。摘要和新付款共同校验客户端、部署能力与冻结合约。授权码失效时核对原付款，不能依据前端返回重建付款。
 
 ### 退款业务与余额
 
@@ -370,6 +371,6 @@ handler 校验原 RUNNING 任务、代次、attempts、租约及业务归属。�
 
 ### 能力限制与待验收
 
-未完成：首次输入准备在途与地址变更恢复、目标发布前开通验证/紧急吊销迁移、历史密钥保留清理、旧库任务补登记、恢复任务列表/告警、JSAPI 渠道身份/OAuth。无跨设备会话恢复或跨原通知窗口补发。
+未完成：首次输入准备在途与地址变更恢复、目标发布前开通验证/紧急吊销迁移、历史密钥保留清理、旧库任务补登记、恢复任务列表/告警、支付宝 JSAPI 身份接入。无跨设备会话恢复或跨原通知窗口补发。
 
 待验收：A0/A1/A2/A3 与费用/Task/任务的 PostgreSQL 原子回滚和并发；乱序/重复资金事实；关闭/延期/旧任务围栏；凭证/会话密钥轮换；真实浏览器存储、CSP、可信代理与渠道交互；商户签名/ACK；进程中断、失败重试和端到端恢复。测试入口见 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-infrastructure/src/test/README.md)。

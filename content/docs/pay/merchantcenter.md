@@ -12,7 +12,7 @@ Admin BFF 根据 UPMS 用户权限受理管理命令，再通过目标受众的 
 
 - 内部管理：`/api/internal/v1/merchantcenter/management/**`。
 - 商户摘要：`/api/internal/v1/merchantcenter/profiles/detail`；交易资格：`/api/internal/v1/merchantcenter/eligibility/authorize`。
-- 公网网关不将请求路由到 center。
+- 品牌接口 `/api/internal/v1/merchantcenter/brands/detail` 仅供 Cashier 读取有效商户的公开名称与 Logo。简称为空时返回名称。部署和二维码见 [收银台](../cashier/)。
 
 ## 构建与发布
 
@@ -51,3 +51,7 @@ Admin 在 UPMS 校验操作员权限，使用面向 MerchantCenter 的 SERVICE J
 - GlobalUnique claim 与业务写入使用同一数据源、同一事务；失败一起回滚。重复请求返回首次结果，即使资源后来被撤销，下一次资格判断仍读取最新状态。幂等记录不设置TTL，不删除或复用幂等键。
 - 关系与授权使用 参数化 Spring JDBC 读写；当前单租户部署使用配置的默认 schema，表内不保存租户列；不提供运行时跨租户路由，显式维护时间、状态和版本。MapStruct
   使用框架共享配置。
+
+### 商户品牌
+
+主档持有 logoUrl。受限品牌接口只返回名称与 HTTPS 图片地址。页面和钱包交互由 [Cashier](../cashier/#architecture) 处理。
