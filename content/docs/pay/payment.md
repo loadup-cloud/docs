@@ -62,7 +62,7 @@ Payment 将完整付款证据投递给 Acquire 落账，额度确认和释放也
 
 ### 支付宝生产关单核对
 
-已发布的直连 H5 链接到期后查无交易，或关单查到 `TRADE_CLOSED`，Payment 保留占用并记录异常。恢复任务在原代次重试，
+支付宝关单查到 `TRADE_CLOSED`，或支付宝付款码、JSAPI、已发布的生产 H5 链接及微信 H5、JSAPI 在原付款截止时间后关单查无交易时，Payment 保留占用并记录异常。恢复任务在原代次重试，
 耗尽后进入 `COLLECTION` 失败任务列表。按付款 ID 和尝试 ID 关联 `payment_channel_receipt` 与 `payment_result_anomaly` 核对。
 
 | 原因码 | 核对重点 |
@@ -70,6 +70,8 @@ Payment 将完整付款证据投递给 Acquire 落账，额度确认和释放也
 | `ALIPAY_CLOSE_INTENT` | 已验签的待付款状态、支付宝交易号、原请求号及关单上下文，仅说明已准备关单 |
 | `ALIPAY_CLOSE_TRADE_CONFLICT` | 同一关单上下文查到不同交易号，本次关单请求已阻止 |
 | `ALIPAY_EXPIRED_H5_NOT_FOUND` | 原收款账户、链接截止时间、交易及对账单，确认是否曾收款 |
+| `ALIPAY_EXPIRED_NOT_FOUND` | 支付宝付款码或 JSAPI 到期查无交易，核对原请求号、渠道流水及对账单 |
+| `WECHAT_EXPIRED_NOT_FOUND` | 微信 H5 或 JSAPI 到期查无订单，核对原商户号、请求号及对账单 |
 | `ALIPAY_CLOSED_UNCONFIRMED` | 核对关单回执、支付及退款流水，排除全额退款 |
 | `ALIPAY_CLOSED_WITH_PAYMENT_DATE` | 查询包含付款时间，优先排查已收款及退款情况 |
 
@@ -329,6 +331,12 @@ RecoveryExecutionMetrics 使用共享 MeterRegistry，不建立私有 SimpleMete
    资金信息不全时保留核对记录。资金冲突需人工对账，不自动发起第二笔退款。
 
 未决结果走原任务有限重试与[人工核对](./#微信付款码接入与撤销)。
+
+### 到期查无交易的恢复边界
+
+支付宝付款码、JSAPI 和生产 H5、微信 H5 和 JSAPI 在关单查证时，原付款截止时间已到且渠道明确返回查无交易，适配器将该观察标记为 `PaymentCloseReview`。
+Payment 保留 UNKNOWN 和资金占用，提交冲突回执与异常记录。执行层随后抛出 OUTCOME_UNKNOWN，当前任务按原代次有限重试，耗尽后由运维核对并重驱原任务。
+普通查询、到期前动作丢失和微信付款码撤销流程不触发此升级。重驱查到成功仍按原交易入账。
 
 ### 微信 H5 与 JSAPI 动作恢复
 
