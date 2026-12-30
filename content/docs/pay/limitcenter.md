@@ -80,15 +80,17 @@ LIMIT_PERMIT_UNAVAILABLE。不要复用JWT/商户通知密钥。
 
 ## 按工件接入
 
-[adapter](#loadup-pay-limitcenter-adapter) · [app](#loadup-pay-limitcenter-app) · [bootstrap](#loadup-pay-limitcenter-bootstrap) · [client](#loadup-pay-limitcenter-client) · [domain](#loadup-pay-limitcenter-domain) · [infrastructure](#loadup-pay-limitcenter-infrastructure)
+`io.github.loadup-cloud:loadup-pay-limitcenter-service` 是普通 JAR，保留四个内部包。client 提供接口，bootstrap 装配服务和迁移资源。
 
-### loadup-pay-limitcenter-adapter
+[adapter](#service-内的-adapter-包) · [app](#service-内的-app-包) · [bootstrap](#loadup-pay-limitcenter-bootstrap) · [client](#loadup-pay-limitcenter-client) · [domain](#service-内的-domain-包) · [infrastructure](#service-内的-infrastructure-包)
 
-[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 是典型入口，路由包含 `/api/internal/v1/limitcenter/operations`。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。
+### service 内的 adapter 包
 
-### loadup-pay-limitcenter-app
+[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 是典型入口，路由包含 `/api/internal/v1/limitcenter/operations`。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。
 
-查阅 [`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 对应的业务接口。
+### service 内的 app 包
+
+查阅 [`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 对应的业务接口。
 
 ### loadup-pay-limitcenter-bootstrap
 
@@ -100,13 +102,13 @@ LIMIT_PERMIT_UNAVAILABLE。不要复用JWT/商户通知密钥。
 
 通过 [`LimitReservationFacade`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-client/src/main/java/io/github/loadup/limitcenter/client/facade/LimitReservationFacade.java)、[`LimitCenterHttpService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-client/src/main/java/io/github/loadup/limitcenter/client/http/LimitCenterHttpService.java) 查阅本地 Facade 或声明式 HTTP 契约。跨服务调用方在自己的基础设施中注册 HTTP 代理，为声明的目标提供基础地址和对应认证。服务路径与权限见 [服务接入说明](./)。
 
-### loadup-pay-limitcenter-domain
+### service 内的 domain 包
 
-先从 [`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 确认业务约束，再在应用层编排操作。在基础设施层实现需要的 Gateway，使用项目已有的持久化和远端适配。
+先从 [`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 确认业务约束，再在应用层编排操作。在基础设施层实现需要的 Gateway，使用项目已有的持久化和远端适配。
 
-### loadup-pay-limitcenter-infrastructure
+### service 内的 infrastructure 包
 
-由启动模块组装 [`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 等适配器。按 [服务配置](./) 启用该应用的 Flyway 目录，设置固定 schema，并为外部调用配置地址和身份。
+由启动模块组装 [`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 等适配器。按 [服务配置](./) 启用该应用的 Flyway 目录，设置固定 schema，并为外部调用配置地址和身份。
 
 #### 测试边界
 
@@ -254,17 +256,19 @@ ID 不二次记账；改参数或成功/未收款冲突拒绝。release 同事�
 
 ### 工件边界与实现
 
-#### loadup-pay-limitcenter-adapter 实现
+`io.github.loadup-cloud:loadup-pay-limitcenter-service` 是普通 JAR，保留四个内部包。client 提供接口，bootstrap 装配服务和迁移资源。
 
-[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。 业务状态与本地事务由应用服务维护。
+#### service 内的 adapter 包 实现
 
-[本层接入](./#loadup-pay-limitcenter-adapter) · [服务整体设计](./#architecture)
+[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。 业务状态与本地事务由应用服务维护。
 
-#### loadup-pay-limitcenter-app 实现
+[本层接入](./#service-内的-adapter-包) · [服务整体设计](./#architecture)
 
-[`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 组合领域规则和 Gateway。分步处理预占、执行门禁和结算。初次预占冻结原请求特征，门禁与过期争用同一规则下的锁，结算按可信付款事实推进。 HTTP 报文与具体 JDBC 适配分别由外层模块处理。
+#### service 内的 app 包 实现
 
-[本层接入](./#loadup-pay-limitcenter-app) · [服务整体设计](./#architecture)
+[`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 组合领域规则和 Gateway。分步处理预占、执行门禁和结算。初次预占冻结原请求特征，门禁与过期争用同一规则下的锁，结算按可信付款事实推进。 HTTP 报文与具体 JDBC 适配分别由外层模块处理。
+
+[本层接入](./#service-内的-app-包) · [服务整体设计](./#architecture)
 
 #### loadup-pay-limitcenter-bootstrap 实现
 
@@ -291,14 +295,14 @@ limitcenter 应用的 payment 证据查证也已迁移 HTTP，出站 Dubbo 装�
 
 [客户端接入](./#loadup-pay-limitcenter-client)
 
-#### loadup-pay-limitcenter-domain 实现
+#### service 内的 domain 包 实现
 
-[`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 维护核心领域状态。预占和桶按原时间窗口与规则身份计量。原规则维度维持稳定，同一次预占命中的所有桶一起成功或回滚。 数据库访问由 Gateway 端口隔离，HTTP 和 JDBC 实现位于外层。
+[`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 维护核心领域状态。预占和桶按原时间窗口与规则身份计量。原规则维度维持稳定，同一次预占命中的所有桶一起成功或回滚。 数据库访问由 Gateway 端口隔离，HTTP 和 JDBC 实现位于外层。
 
-[本层接入](./#loadup-pay-limitcenter-domain) · [服务整体设计](./#architecture)
+[本层接入](./#service-内的-domain-包) · [服务整体设计](./#architecture)
 
-#### loadup-pay-limitcenter-infrastructure 实现
+#### service 内的 infrastructure 包 实现
 
-[`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 属于基础设施边界。通过本地持久化维护策略、额度桶、预占、执行门禁和回执。付款证据端口通过标准内部 HTTP 实现。 本地持久化遵循固定 schema 和 Spring 事务，网络交互遵循应用层定义的接口及失败语义。
+[`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-service/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 属于基础设施边界。通过本地持久化维护策略、额度桶、预占、执行门禁和回执。付款证据端口通过标准内部 HTTP 实现。 本地持久化遵循固定 schema 和 Spring 事务，网络交互遵循应用层定义的接口及失败语义。
 
-[本层接入](./#loadup-pay-limitcenter-infrastructure) · [服务整体设计](./#architecture)
+[本层接入](./#service-内的-infrastructure-包) · [服务整体设计](./#architecture)
