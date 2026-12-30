@@ -86,6 +86,21 @@ JaCoCo CLI 或 Python 覆盖率脚本。先收齐全部组件及兄弟测试模�
 commons → components → modules → 消费工程
 ```
 
+### API 与后端选择
+
+```mermaid
+flowchart LR
+    B["业务代码"] --> A["组件 API"]
+    H["宿主 POM"] --> J["引入所需 binder"]
+    J --> C["Spring Boot 自动配置"]
+    Y["宿主配置"] --> C
+    C --> I["注册实现 Bean"]
+    I -.实现.-> A
+    I --> D["本地资源或远端服务"]
+```
+
+以 [KV](kv/) 为例，业务使用 Spring Cache 注解，宿主引入后端依赖并设置 `loadup.cache.type`。若没有预期的 CacheManager，先检查运行时依赖和匹配条件，再检查连接工厂。不同组件的选择键和默认值以各自接入页为准。
+
 ### 功能分类与职责
 
 | 分类                                      | 组件                                                                |

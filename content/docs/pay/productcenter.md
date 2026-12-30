@@ -10,20 +10,21 @@ title: "ProductCenter"
 {"kind":"CONDITION","code":"refund.enabled","version":1,"definition":{"key":"refund.enabled","type":"BOOLEAN","required":true,"defaultValue":"true","editableLayers":["SALES_PLAN","MERCHANT"]}}
 ~~~
 
-[目录编译](./#architecture) · [签约和准入](../merchantcenter-contract/)
+[目录编译](./#architecture) · [签约和准入](../merchantcenter/#loadup-pay-merchantcenter-contract)
 
-| 工件职责 | 接入 | 设计 |
-| --- | --- | --- |
-| 客户端契约 | [README](../productcenter-client/) | [ARCHITECTURE](../productcenter-client/#architecture) |
-| 启动装配 | [README](../productcenter-bootstrap/) | [ARCHITECTURE](../productcenter-bootstrap/#architecture) |
-| Web 适配 | [README](../productcenter-adapter/) | [ARCHITECTURE](../productcenter-adapter/#architecture) |
-| 应用编排 | [README](../productcenter-app/) | [ARCHITECTURE](../productcenter-app/#architecture) |
-| 领域模型 | [README](../productcenter-domain/) | [ARCHITECTURE](../productcenter-domain/#architecture) |
-| 基础设施 | [README](../productcenter-infrastructure/) | [ARCHITECTURE](../productcenter-infrastructure/#architecture) |
+## 目录发布与签约
 
-## 收单合约版本
+发布前核对条件、条件组、产品和销售方案引用的具体版本。MerchantCenter 在签约时取得冻结方案，保存商户最终条款。订单准入、合约版本和额度发布均由[商户中心](../merchantcenter/)管理。
 
-Admin 使用 /api/merchantmng/product/merchant-contracts 下的 sign、append、history、activate。创建版本提交 contractId、expectedGeneration、baseRevision 和完整 terms。生效操作提交 expectedActiveRevision、targetRevision、requestKey 与合约编号及预期代次。未启用版本不参与新订单。收银台条款和产品编号见 [接入说明](../cashier/)。
+| 工件 | 入口与用途 |
+| --- | --- |
+| `loadup-pay-productcenter-bootstrap` | [ProductApplication](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-bootstrap/src/main/java/io/github/loadup/productcenter/ProductApplication.java) 启动应用，本地端口 8085 |
+| `loadup-pay-productcenter-adapter` | [ContractController](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/ContractController.java) 目录管理接口 |
+| `loadup-pay-productcenter-adapter` | [PlanController](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/PlanController.java) 方案读取接口 |
+| `loadup-pay-productcenter-app` | [CatalogService](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/CatalogService.java) 保存与发布目录版本 |
+| `loadup-pay-productcenter-domain` | [CatalogGateway](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-domain/src/main/java/io/github/loadup/productcenter/domain/gateway/CatalogGateway.java) 目录持久化契约 |
+| `loadup-pay-productcenter-infrastructure` | [CatalogGatewayImpl](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-infrastructure/src/main/java/io/github/loadup/productcenter/infrastructure/repository/CatalogGatewayImpl.java) 读写目录版本 |
+| `loadup-pay-productcenter-client` | [CatalogSaveCommand](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-client/src/main/java/io/github/loadup/productcenter/client/command/CatalogSaveCommand.java) 构造目录保存请求 |
 
 ---
 
@@ -36,4 +37,18 @@ Admin 使用 /api/merchantmng/product/merchant-contracts 下的 sign、append、
 
 ### 商业策略编译
 
-管理端按固定版本读取。MerchantCenter 以自身身份和 pay:product:plan:read 调用 plans/frozen，获得编译结果、产品身份、摘要及截止时间。产品中心不读取商户库。条款编译、历史快照与额度回执的运行边界见[商户合约](../merchantcenter-contract/#architecture)。
+管理端按固定版本读取。MerchantCenter 以自身身份和 pay:product:plan:read 调用 plans/frozen，获得编译结果、产品身份、摘要及截止时间。产品中心不读取商户库。条款编译、历史快照与额度回执的运行边界见[商户合约](../merchantcenter/#loadup-pay-merchantcenter-contract-实现)。
+
+### 版本引用与运行边界
+
+```mermaid
+flowchart LR
+    C["条件版本"] --> G["条件组版本"]
+    G --> P["产品版本"]
+    P --> S["销售方案版本"]
+    S --> F["编译冻结方案"]
+    F --> M["MerchantCenter 签约"]
+    M --> A["按生效合约准入"]
+```
+
+箭头表示下游使用上游版本。管理请求由 adapter 进入 CatalogService，应用层通过 CatalogGateway 访问目录库。签约方使用冻结方案的摘要和有效期校验输入，后续目录变更不会重写已签合约。商户侧事务与额度准备见[合约实现](../merchantcenter/#loadup-pay-merchantcenter-contract-实现)。

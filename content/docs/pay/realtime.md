@@ -22,7 +22,7 @@ title: "Realtime 交易投影"
 | `/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}` | 公开 Web 查询；商户主体或 SERVICE 主体，`pay:realtime:trade:read` |
 | `/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}` | 内部 SERVICE 查询（Admin）；`pay:realtime:trade:read` |
 
-投影生产方必须匹配 SERVICE 的 sub 和 service_id。查询依据已验证的主体：商户令牌强制限定到令牌 `merchant_id`；具备权限的 SERVICE 令牌可全局查询，并用可选 `payeeMerchantId` 缩小范围。完整类型见 [HTTP 契约](../realtime-client/#architecture)。
+投影生产方必须匹配 SERVICE 的 sub 和 service_id。查询依据已验证的主体：商户令牌强制限定到令牌 `merchant_id`；具备权限的 SERVICE 令牌可全局查询，并用可选 `payeeMerchantId` 缩小范围。完整类型见 [HTTP 契约](./#loadup-pay-realtime-client-实现)。
 
 公开查询 `/api/realtime/trades/**` 使用 Web `SuccessResponse`/`PageResponse`/`FailureResponse`；内部查询 `/api/internal/v1/realtime/trades/**` 使用 `@InternalApi` 的 `ServiceResult<DTO>` 或 `ServiceResult<PageDTO<...>>`，只允许 SERVICE 主体，且不经过 Gateway。下文订单和退款查询示例沿用公开路径，内部接口的查询参数与 DTO 语义相同。
 
@@ -47,9 +47,9 @@ title: "Realtime 交易投影"
 
 ## 子模块入口
 
-- 客户端契约的[接入](../realtime-client/)与[设计](../realtime-client/#architecture)。
-- 服务实现的[接入](../realtime-service/)与[设计](../realtime-service/#architecture)。
-- 启动装配的[接入](../realtime-bootstrap/)与[设计](../realtime-bootstrap/#architecture)。
+- 客户端契约的[接入](#loadup-pay-realtime-client)与[设计](./#loadup-pay-realtime-client-实现)。
+- 服务实现的[接入](#loadup-pay-realtime-service)与[设计](./#loadup-pay-realtime-service-实现)。
+- 启动装配的[接入](#loadup-pay-realtime-bootstrap)与[设计](./#loadup-pay-realtime-bootstrap-实现)。
 
 订单金额状态改用 amountStatus。UNAVAILABLE 表示未取得退款汇总，OUT_OF_SYNC 表示退款金额领先已付金额，CONSISTENT 表示当前快照金额可相容。状态不代表已完成对账。
 
@@ -58,6 +58,44 @@ title: "Realtime 交易投影"
 订单、支付、退款分页支持 `payeeMerchantId` 和 `storeId` 精确匹配。`merchantKeyword`、`storeKeyword` 按名称包含或编码、ID 精确匹配，各条件取交集。商户调用仍限定在当前认证商户。示例请求体为 `{"merchantKeyword":"M001","storeKeyword":"S001","page":1,"size":20}`。
 
 返回的 `location` 包含商户和门店编码、名称、门店 ID、收款方案引用及该订单已投影的渠道账户版本 ID 列表。订单投影尚未到达时，子记录的归属信息可能暂缺。
+
+## 按工件接入
+
+### loadup-pay-realtime-bootstrap
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-bootstrap:0.0.1-SNAPSHOT`。
+
+可执行入口为 `io.github.loadup.realtime.RealtimeApplication`。默认 HTTP 端口为 8080；`local` profile 使用 8086。主配置为 `src/main/resources/application.yml`，本地配置为 `application-local.yml`。
+
+启动需提供 `REALTIME_JDBC_URL`、`REALTIME_JDBC_USERNAME`、`REALTIME_JDBC_PASSWORD`、`JWT_ISSUER_URI`、`JWT_JWK_SET_URI`、`DEPLOYMENT_CODE` 和 `DEPLOYMENT_DATABASE_SCHEMA`。入站 audience 默认取应用名 `realtime`。Flyway 仅扫描 `db/migration/pay/postgresql/realtime`。`REALTIME_ACQUIRE_SERVICE_ID` 和 `REALTIME_PAYMENT_SERVICE_ID` 默认分别为 `acquire`、`payment`，用于限制投影生产方身份。
+
+内部投影 POST 接口：`/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；订单由 Acquire 投影，支付由 Payment 投影，退款子单/汇总/主单由 Acquire 投影。内部交易查询 POST 接口：`/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`，仅允许具备 `pay:realtime:trade:read` 的 SERVICE 主体。公开读接口：`/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。投影方使用服务凭证，不转发商户令牌；查询依据真实认证主体，商户令牌限定到自身 merchant_id，具备权限的 SERVICE 令牌可全局查询并按可选商户过滤。此读模型不提供资金裁定或可付余额。
+
+运行和 HTTP 边界见 [bootstrap 架构](./#loadup-pay-realtime-bootstrap-实现)、[Realtime 服务架构](./#loadup-pay-realtime-service-实现)及[Pay 总体架构](../#architecture)。
+
+### loadup-pay-realtime-client
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-client:0.0.1-SNAPSHOT`。
+
+本模块定义 Realtime 投影接收和交易查询所需的 Facade、DTO、查询对象、结果码、`RealtimeHttpService` 与 `MerchantTradeQueryHttpService`。acquire/payment 投影生产方依赖本模块提交完整事件信封；查询调用方依赖本模块请求交易读模型。调用方需配置 Realtime 服务地址和目标 audience 对应的服务令牌；商户主体被限定到自身 merchant_id，具备权限的 SERVICE 主体可全局查询并用可选 payeeMerchantId 过滤。
+
+投影 API 为 POST `/api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}`；退款子单、汇总和退款主单由 Acquire 提交投影，支付投影由 Payment 提交。公开交易查询为 POST `/api/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`；Admin 等内部调用使用 `MerchantTradeQueryHttpService` 定义的 POST `/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。内部投影和内部交易查询接口均通过 `@InternalApi` 返回 `ServiceResult`（交易查询分页为 `ServiceResult<PageDTO<...>>`），业务失败为 HTTP 200 `ServiceResult`，系统失败 5xx，认证/授权失败 401/403；内部交易查询仅允许具备 `pay:realtime:trade:read` 的 SERVICE 主体。Java Facade 返回 DTO 并以 `CommonException` 表达业务失败。业务事实和来源版本定义见 `loadup-pay-contracts-events`。
+
+客户端请求、响应与 ACK 约束见[HTTP 契约架构](./#loadup-pay-realtime-client-实现)、[Realtime 服务架构](./#architecture)和[Pay 总体架构](../#architecture)。
+
+### loadup-pay-realtime-service
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-realtime-service:0.0.1-SNAPSHOT`。
+
+本模块是 Realtime 的可复用业务 JAR，提供订单、付款、退款及退款汇总投影的版本校验、写入和交易读模型查询。它包含 domain、app、infrastructure 包，不是独立可执行服务；HTTP 入口由 `loadup-pay-realtime-bootstrap` 提供，跨模块契约由 `loadup-pay-realtime-client` 提供。
+
+投影与接收回执使用本服务 PostgreSQL 数据源并在本地事务内提交。Flyway 迁移位于 `src/main/resources/db/migration/pay/postgresql/realtime`，由 bootstrap 启动配置扫描。集成时需为 bootstrap 配置 `REALTIME_JDBC_URL/USERNAME/PASSWORD`、schema、部署标识和 JWT 资源服务器参数。
+
+服务职责、版本和事务规则见 [Realtime 服务架构](./#loadup-pay-realtime-service-实现)、[bootstrap 架构](./#loadup-pay-realtime-bootstrap-实现)及[Pay 总体架构](../#architecture)。
+
+#### 持久化集成测试
+
+`ProjectionPersistenceIT` 使用 `@TestifyTest` 和 PostgreSQL Testcontainers。测试用 `FixtureSession.assertNow()` 按键校验业务产生的行。定向运行时在 Pay 仓库根目录通过 Failsafe 指定 `-Dit.test`。
 
 ---
 
@@ -103,3 +141,63 @@ Acquire 在对应业务事务内登记完整快照，Payment 在付款生命周�
 ### 门店归属
 
 订单快照提供归属，支付快照提供渠道账户版本 ID。五张交易投影表以商户和订单 ID 关联。首次写入按订单持有 PostgreSQL 事务级咨询锁，订单先到时后续子记录继承归属，订单后到时补齐先到的子记录。归属列独立于事件原文和摘要。分页在 SQL 中按归属列过滤，在同一读快照内批量读取当前页的订单归属及账户版本。
+
+### 工件边界与实现
+
+#### loadup-pay-realtime-bootstrap 实现
+
+`RealtimeApplication` 是 Spring Boot 启动入口。本模块依赖 [Realtime Service](#loadup-pay-realtime-service-实现) 执行业务，并通过 [Realtime Client](#loadup-pay-realtime-client-实现) 的请求与响应类型暴露 HTTP API；同时依赖 acquire/payment client 复用来源快照 DTO。
+
+##### HTTP 与安全
+
+- `TradeProjectionController` 接收五类投影快照，并委托 `TradeProjectionFacade`。
+- `TradeQueryInternalController` 提供 `@InternalApi` 内部交易查询，返回 `ServiceResult<DTO>` 或 `ServiceResult<PageDTO<...>>`，仅允许具备 `pay:realtime:trade:read` 的 SERVICE 主体。
+- `MerchantTradeQueryController` 提供公开 Web 订单详情及订单、付款、退款分页查询。
+- Resource Server 校验 JWT 签名、issuer、audience 和有效期。投影服务身份按真实认证主体校验，不能仅信任事件 envelope 的 producer 标签；交易查询依据认证主体授权：商户令牌限定到 merchant_id，具备读取权限的 SERVICE 令牌可全局查询并用可选商户过滤。内部查询 Controller 额外校验 SERVICE 主体，不通过 Gateway 暴露。
+
+内部投影请求体上限由配置设为 32 MiB，投影消息 DTO 自身另有大小和字段校验。公开业务接口返回 Web 标准响应，内部接口返回 `ServiceResult`；Actuator 对外仅暴露 health、prometheus。
+
+##### 启动、数据库和迁移
+
+`application.yml` 读取 `REALTIME_JDBC_*`、JWT 和部署配置，启用 Flyway，位置固定为 `classpath:db/migration/pay/postgresql/realtime`。入站 audience 为 `realtime`；来源服务 ID 默认 `acquire` 和 `payment`。`application-local.yml` 指向本地 `loadup_realtime` 数据库并设置 8086 端口；默认端口为 8080。虚拟线程默认关闭。
+
+本地回执和投影使用同一事务，确保 ACK 与读模型变更一起提交。此服务不查询或修改交易源数据库。数据版本与回执不变量见[服务架构](#loadup-pay-realtime-service-实现)，运行验收要求见[Pay 总体架构](../#architecture)。
+
+#### loadup-pay-realtime-client 实现
+
+client.http.RealtimeHttpService 定义 POST /api/internal/v1/realtime/projections/{order,payment,refund,refund-summary,refund-request}，
+接收源服务的 `EventEnvelope<具体快照 DTO>`，内部投影 Controller 使用 `@InternalApi` 返回 `ServiceResult<ProjectionAckDTO>`：成功和业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403。Acquire 发送订单、退款分配、退款主单和退款汇总，Payment 发送付款。
+复用源服务 Java DTO，不复制消息；原 proto、Wire mapper 和 Dubbo 自动装配已删除。
+
+TradeProjectionController 委托既有 TradeProjectionFacade；Resource Server 完整 JWT 验证后，业务层继续检查 SERVICE、租户、producer/aggregate/version。
+producer 不是认证身份。显式来源版本 0 合法，缺失/null 版本拒绝，嵌套 DTO 继续验证。
+APPLIED、DUPLICATE、STALE 的 ACK 与 source/projected version、accepted 不改写；原 receipt/投影在本地事务中提交。
+
+acquire/payment 的 infrastructure 注册标准代理，目标按应用名约定 http://realtime:8080，逐次获取服务凭证，在事务外发送原完整快照。
+交易查询由 `MerchantTradeQueryHttpService` 定义，内部路径为 POST `/api/internal/v1/realtime/trades/{detail,orders,payments,refunds,refund-requests/detail}`。分页方法返回 `ServiceResult<PageDTO<...>>`，详情方法返回 `ServiceResult<DTO>`；服务端使用 `@InternalApi`，业务拒绝为 HTTP 200 `ServiceResult`，系统失败 5xx，认证/授权失败 401/403，并额外要求 SERVICE 主体与 `pay:realtime:trade:read`。`TradeRefundRequestDetailQuery` 的 `payeeMerchantId` 是可选过滤，并要求唯一的退款查询键（`refundRequestId` 或 `merchantRefundNo`）；未指定商户的 SERVICE 全局查询只能按 `refundRequestId` 定位。 [查询示例与验收](./#退款查询)
+
+公开商户查询 `/api/realtime/trades/**` 仍由 bootstrap Controller 返回 Web `SuccessResponse`、`PageResponse` 或 `FailureResponse`，不经过 `MerchantTradeQueryHttpService`。内部查询客户端不自动重试，超时不转换为普通查询失败。
+
+#### loadup-pay-realtime-service 实现
+
+本模块在一个 Maven 工件中保留 domain、app 和 infrastructure 包边界。对外 Java 类型和 HTTP Service 见 [client 契约](#loadup-pay-realtime-client-实现)，安全 HTTP 与启动装配见 [bootstrap 架构](#loadup-pay-realtime-bootstrap-实现)。
+
+##### 应用职责
+
+`TradeProjectionService` 接收 Acquire 的订单、退款分配、退款主单和退款汇总快照，以及 Payment 的付款快照；`MerchantTradeQueryService` 按认证主体范围读取交易投影：商户主体限定到自身 merchant_id，具备读取权限的 SERVICE 主体可全局查询或按可选商户过滤。`RealtimeActorProvider` 为应用服务提供认证主体，来源服务身份仍由安全适配器验证，消息中的 producer 字段不能代替认证身份。
+
+##### 领域与持久化
+
+Domain 模型包括四种投影、退款汇总、来源版本、投影推进状态及处理回执。每种来源独立比较 aggregate/source version：高版本通过条件更新推进，同版本同内容幂等，旧版本不覆盖新事实，同版本冲突拒绝。领域层不依赖 Spring 或 ORM 注解。
+
+Infrastructure 使用数据对象、Mapper、转换器和 `TradeProjectionCodec` 实现存储。投影记录与 `ProjectionReceipt` 在同一数据库事务内更新，保证重复投递返回可复用的处理 ACK。迁移在 `src/main/resources/db/migration/pay/postgresql/realtime`，只由 bootstrap 启动时执行。
+
+##### 不变量与边界
+
+Realtime 是读模型，不写回 acquire/payment，也不裁定支付或退款资金事实。读取按认证主体隔离：商户主体仅能读取自身 `merchant_id`，SERVICE 主体需具备授权 scope 才可跨商户查询；缺订单返回 NOT_FOUND，尚无退款汇总可返回 null。金额和状态以源快照为准，跨来源暂不同步时保留各自版本并表达不一致，不以消费者时钟或到达顺序改写源事实。
+
+消息认证、HTTP 路由与部署参数见 [bootstrap](#loadup-pay-realtime-bootstrap-实现)；客户端投影和商户查询请求见 [client](#loadup-pay-realtime-client-实现)。跨服务数据所有权见[Pay 总体架构](../#architecture)。
+
+##### 集成测试的数据边界
+
+本模块使用测试数据库初始化及用例间重置管理数据。Testify 即时断言使用所在事务读取业务行，并将异常直接交给测试方法。行键仅用于查询，数据库重置继续负责清理。

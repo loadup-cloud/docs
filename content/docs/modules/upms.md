@@ -62,7 +62,7 @@ loadup:
         default-role-code: ROLE_USER
 ```
 
-启用时必须配置部门 ID。省略 `default-role-code` 表示不授予角色。注册时部门必须存在且启用。若配置了角色，角色也必须存在且启用，分配失败将回滚用户写入。邮箱和手机号不会自动验证。HTTP 放行与请求示例见 [Web 注册](../upms-web/#自助注册)。
+启用时必须配置部门 ID。省略 `default-role-code` 表示不授予角色。注册时部门必须存在且启用。若配置了角色，角色也必须存在且启用，分配失败将回滚用户写入。邮箱和手机号不会自动验证。HTTP 放行与请求示例见 [Web 注册](#自助注册)。
 
 OAuth 首次登录与普通注册共用 `loadup.modules.upms.registration`。关闭注册后，已绑定的有效账号仍可登录，未绑定身份无法开户。启用后，两种入口使用相同的默认部门和初始角色。不会凭邮箱或手机号自动关联已有账号。
 
@@ -163,7 +163,7 @@ loadup:
 
 列表和详情返回 `accountNonLocked` 和可空的锁定时间 `lockedTime`。`status=2` 表示临时锁定。手动锁定保留原启停状态，`accountNonLocked=false`。`canAssignRoles` 表示当前账号能否新增角色，要求账号已启用、未锁定、账号和凭据均未过期。仅在同次编辑将停用账号改为启用时，使用 `canAssignRolesWhenEnabled` 预判启用后的资格。两个字段均为只读提示，最终由后端在用户行锁内复核。保留或移除已有角色不受该资格限制。
 
-超级管理员通过 `POST /api/upms/user/list` 查询用户。例如 `{"keyword":"张","deptId":"10001","status":1,"page":1,"size":20}`。跨账号、昵称、姓名搜索使用 `keyword`，`username` 只筛选账号。详见[用户分页契约](../upms-client/#用户分页)。结果保留直接分配的停用角色，联系方式仍按 WebMVC 规则脱敏。
+超级管理员通过 `POST /api/upms/user/list` 查询用户。例如 `{"keyword":"张","deptId":"10001","status":1,"page":1,"size":20}`。跨账号、昵称、姓名搜索使用 `keyword`，`username` 只筛选账号。详见[用户分页契约](#用户分页)。结果保留直接分配的停用角色，联系方式仍按 WebMVC 规则脱敏。
 
 ## 用户角色分配
 
@@ -179,7 +179,7 @@ loadup:
 
 管理端按改动字段调用 `/upms/role/update`。例如停用启用中的角色可提交 `{"id":"role1","status":0,"expectedStatus":1}`。停用保留原权限和自定义部门，可继续撤销，重新启用后才可新增。仅修改备注不改变角色层级、状态和授权。
 
-替换直接权限、切换数据范围或调整授权部门时，调用方必须提供编辑前的对应值。若返回 `UPMS_ROLE_CHANGED`，重新读取角色并核对差异后再保存。详见[角色更新契约](../upms-client/#角色更新)。
+替换直接权限、切换数据范围或调整授权部门时，调用方必须提供编辑前的对应值。若返回 `UPMS_ROLE_CHANGED`，重新读取角色并核对差异后再保存。详见[角色更新契约](#角色更新)。
 
 ## 权限层级
 
@@ -214,6 +214,295 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 UPMS 与其他业务一致发布 `client`、`core`、`web` 三个 JAR。`core` 内保留 `domain`/`app`/`infrastructure` 包边界，默认 Gateway 由
 `UpmsPersistenceAutoConfiguration` 注册并先于 `UpmsAutoConfiguration`，消费方可逐接口替换 Gateway；`web` 内含 Controller 与
 `authserver` 适配的独立自动配置。登录、JWT 身份、权限、路径、SQL 与部署配置保持不变。
+
+## 按工件接入
+
+### loadup-modules-upms-client
+
+UPMS 对外 DTO、Command 与 Query 契约。
+
+角色创建、密码修改与重置、角色和用户分页使用 record。Java 调用示例为 `RolePageQuery.builder().roleCode("ADMIN").build()`，读取字段使用 `query.roleCode()`。
+
+#### 自助注册
+
+`AuthenticationFacade.register(UserRegisterCommand)` 接收用户名、密码和可选昵称、邮箱、手机号。用户名为 3～30 位英文字母、数字或下划线，昵称最多 50 个字符，邮箱最多 100 个字符，手机号为 1 开头、第二位 3～9 的 11 位数字。密码遵循当前策略并保留首尾空白。其他字段去除首尾空白，可选空白值视为未提供，昵称默认使用用户名。
+
+命令已改为五参数 record，删除未使用的 `captchaKey`、`captchaCode` 和 `smsCode`。调用方不指定部门、角色或验证标记。配置见 [注册策略](#自助注册)。
+
+#### 设计
+
+内部边界、依赖与源码入口见 [ARCHITECTURE.md](./#loadup-modules-upms-client-实现)。
+
+#### 接入步骤
+
+接入 HTTP 与登录签发时引入 `loadup-modules-upms-web`；程序化使用用例引入 `loadup-modules-upms-core`。
+仅共享协议或判定契约时引入本模块。
+
+#### 对外契约
+
+- [`AccessCheckFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AccessCheckFacade.java)
+- [`AuthenticationFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AuthenticationFacade.java)
+- [`UserQueryFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/UserQueryFacade.java)
+
+#### 密码重置
+
+`PasswordResetFacade` 支持邮箱和短信。短信由宿主实现 [PasswordResetSmsSender](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/spi/PasswordResetSmsSender.java)。
+发送器接收已验证的手机号和六位验证码，投递失败或无法确认时抛出异常，禁止记录收件人和验证码。未提供发送器时短信重置不可用。
+
+```java
+resets.sendSmsVerificationCode(mobile);
+// After the user supplies the received code:
+resets.resetPassword(new UserPasswordResetCommand(username, code, password, confirmation, "SMS"));
+```
+
+#### 用户分页
+
+`UserFacade.getUserById` 的两个重载都读取独立的已提交快照，外层事务尚未提交的修改不可见。需要在提交前查看本次写入结果时，请使用 `createUser` 或 `updateUser` 返回的用户详情。
+
+列表和详情返回 `accountNonLocked` 和可空的锁定时间 `lockedTime`。`status=2` 表示临时锁定。手动锁定保留原启停状态，`accountNonLocked=false`。`canAssignRoles` 表示当前账号能否新增角色，要求账号已启用、未锁定、账号和凭据均未过期。仅在同次编辑将停用账号改为启用时，使用 `canAssignRolesWhenEnabled` 预判启用后的资格。两个字段均为只读提示，最终由后端在用户行锁内复核。保留或移除已有角色不受该资格限制。
+
+`UserFacade.queryUsers(UserPageQuery)` 将所有非空条件按 AND 组合，字符串去除首尾空白，空白条件忽略。
+
+| 字段 | 匹配方式 |
+|---|---|
+| `keyword` | 账号、昵称、真实姓名任一字段包含该文本 |
+| `username`、`nickname`、`realName` | 对应字段包含该文本，`%`、`_` 按字面匹配 |
+| `email`、`mobile`、`deptId` | 完整值相等，部门不包含下级 |
+| `status` | 0 停用、1 启用、2 临时锁定。手动锁定由独立标记维护 |
+
+默认第 1 页，每页 20 条，最多 100 条。支持 `createdAt`、`username`、`nickname`、`id` 和 `ASC`、`DESC`。默认按创建时间降序，主排序值相同时按 ID 同向排序，空昵称排在最后。页码超出末页时仍返回筛选后的总数。
+
+Java 全参构造器新增首个参数 `keyword`。原来用 `username` 实现跨字段搜索的调用方请改用 `UserPageQuery.builder().keyword("张").build()`。
+
+#### 角色分页
+
+`RoleFacade.queryRoles` 支持按 `sortOrder`、`roleName`、`roleCode` 升序或降序排列，默认按排序值升序，同值时始终按角色 ID 升序。字符串使用数据库排序规则，名称中的 `%` 和 `_` 按字面匹配。超过末页返回空集合及筛选后的总数。列表和树沿用 `RoleDTO`，其中 `permissions` 表示直接分配的权限摘要。
+
+#### 角色更新
+
+`RoleUpdateCommand` 仅提交有变化的字段。原值来自角色详情，集合按 ID 去重比较，顺序不影响结果。冲突返回 `UPMS_ROLE_CHANGED`，整次更新回滚。
+
+| 操作 | 提交字段 | 必需的原值 |
+| --- | --- | --- |
+| 启用或停用 | `status` | `expectedStatus` |
+| 替换直接权限 | `permissionIds` | `expectedPermissionIds` |
+| 切换数据范围 | `dataScope` | `expectedDataScope`、`expectedDepartmentIds` |
+| 调整自定义部门 | `departmentIds` | `expectedDataScope`、`expectedDepartmentIds` |
+
+例如撤销权限 B 并保留 A，提交 `{"id":"role1","expectedPermissionIds":["A","B"],"permissionIds":["A"]}`。省略授权集合保留原关联，空数组清空。离开自定义范围会清空原部门。只有自定义范围可提交非空部门集合。单独追加权限使用 `RoleFacade.assignPermissionsToRole`。
+
+#### 用户角色更新
+
+`UserUpdateCommand.roleIds` 是目标直接角色集合，省略或为 null 则不改，空集合清空。可选的 `expectedRoleIds` 是编辑前的直接角色集合，提交角色变更时按集合比较，冲突返回 `UPMS_USER_ROLES_CHANGED`。单个角色的增删可调用 `RoleFacade.assignRoleToUser` 和 `removeRoleFromUser`。
+
+#### 部门资料与移动
+
+`DepartmentUpdateCommand` 不再接收 `parentId`。调用 `DepartmentFacade.moveDepartment(deptId, "0")` 可将部门移到顶级。
+更新时省略 `mobile`、`email` 或传 `null` 会保留原值，传 `""` 清空对应字段。
+
+#### 展示与明文 DTO
+
+`UserDetailDTO` 的 realName/email/mobile 带 `@Masked`，用于 WebMVC 响应和诊断文本；内部服务返回的对象仍有原值。
+`UserSensitiveQuery` 使用目标 ID 和枚举 `SensitiveReadPurpose`；独立 `UserSensitiveDTO` 仅由经过授权和可靠审计的 app
+服务返回。明文 DTO 的 toString 不包含个人字段。
+
+### loadup-modules-upms-core
+
+`core` 自动带入 UPMS client 契约与默认 JDBC 持久化装配。仅共享协议或判定契约时引入 `loadup-modules-upms-client`；需要 HTTP
+接口或登录签发时引入 [Web 适配](#loadup-modules-upms-web)。
+
+用户、角色、权限和部门的领域模型、应用服务与默认持久化适配。`core` 在同一 JAR 内保留 `domain`、`app` 和
+`infrastructure` 包边界。
+
+`AccountSecurityService` 提供本人安全概览、按用户 ID 查询登录历史以及使用旧密码修改密码的应用入口。登录历史按登录时间倒序，同一时间按记录 ID 倒序。每次请求的总数和当页记录取自同一快照。HTTP 适配见
+`loadup-modules-upms-web`。登录失败跟踪和临时锁定由 `loadup.modules.upms.security.login` 控制。创建用户和修改资料时可设置启用（1）或禁用（0），锁定操作使用专用接口。默认连续失败 5 次后临时锁定 30 分钟，到期后在密码登录时解除。管理员手动锁定不会因超时自动解除，解锁禁用账号后仍需单独启用。新密码强度使用
+`loadup.modules.upms.security.password-strength`，默认 `normal`。宿主配置 ConfigCenter binder 后，该键可动态更新。
+
+自定义持久化适配需要实现 `RoleGateway.findByIds`、`RoleGateway.findGrantingRoleIds` 和 `PermissionGateway.findByIds`。批量读取返回完整实体，授权角色查询仅返回指定候选中直接授予该权限的角色 ID。所有读取需使用同一事务数据源，详见 [授权批量读取](./#授权批量读取)。
+
+#### 装配与配置
+
+[自助注册](#自助注册) 默认关闭。通过 `loadup.modules.upms.registration` 配置初始部门和可选角色。启用后使用 Bean Validation 校验 Facade 请求，Boot 自动装配提供 `jakarta.validation.Validator`，手工装配时也需提供该 Bean。
+
+自定义 `OAuthProvider` 仅在提供方明确确认当前联系方式时设置 `OAuthUserInfo.builder().email(address).emailVerified(true)` 或 `mobileVerified(true)`。缺少证明时默认为未验证。GitHub 公开资料中的邮箱不授予验证状态。邮箱和手机号按自助注册规则校验，空白值按缺失处理。更换联系方式会清除原验证标记。
+
+默认验证码存储为有界本地缓存。跨副本共享时配置 `loadup.modules.upms.verification.store=redis`，按[验证码存储](#验证码存储)引入 Redis 并设置共享密钥。
+自定义装配且不加载持久化自动配置时，需自行提供 `VerificationCodeStore`。
+
+模块提供以下自动配置入口：
+
+- `UpmsPersistenceAutoConfiguration`：在 `UpmsAutoConfiguration` 之前注册六类默认 Gateway 和本地验证码存储；每个接口均带
+  `ConditionalOnMissingBean`，可由消费方逐接口替换。
+- `UpmsRedisVerificationAutoConfiguration`：仅在显式指定 Redis 时装配共享验证码存储。
+- `UpmsAutoConfiguration`：扫描 `app` 包注册应用服务、原密码编码规则和领域服务，不扫描 `infrastructure`。
+
+| 前缀                           | 配置类                                                                                                                |
+|--------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| `loadup.modules.upms.security` | [`UpmsSecurityProperties`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/autoconfigure/UpmsSecurityProperties.java) |
+
+#### 对外契约
+
+- [`DepartmentGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/DepartmentGateway.java)
+- [`LoginLogGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/LoginLogGateway.java)
+- [`PermissionGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/PermissionGateway.java)
+- [`RoleGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/RoleGateway.java)
+- [`UserGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/UserGateway.java)
+- [`UserOAuthBindingGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/UserOAuthBindingGateway.java)
+- [`LoginStrategy`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/strategy/LoginStrategy.java)
+- [`OAuthProvider`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/strategy/oauth/OAuthProvider.java)
+
+#### 受控明文读取
+
+`UserSensitiveReadService.read(actorId, query)` 要求可信 actor、有效 RBAC/ABAC 和可用的可靠 `SensitiveReadAudit`。recorder
+必须同步持久化且传播失败；缺失 recorder 时拒绝明文。输出 DTO 在审计成功后由 Spring MapStruct converter 构造。HTTP 入口由
+web 适配提供；配置与授权示例见 [UPMS README](./)。
+
+#### 测试
+
+需要 Java 25、Maven Daemon（`mvnd`）和可用的 Docker。测试源码位于本模块 `src/test`，数据库集成测试使用 Testify 和
+Testcontainers 默认启动 PostgreSQL，权限层级用例还覆盖 MySQL，各自使用对应方言的正式建表脚本。`application.yml` 默认激活 `test` profile，`application-test.yml` 与
+`application-ci.yml` 分别配置本地和 CI 环境。
+
+在 `loadup-modules` 仓库根目录运行单元测试与集成测试：
+
+```bash
+mvnd -B -ntp -T 1 clean verify \
+  -pl :loadup-modules-upms-core -am
+```
+
+从相邻的 Testify 源码接入时，先在 `loadup-testify` 根目录安装新版 Starter：
+
+```bash
+mvnd -B -ntp -T 1 clean install -DskipTests
+```
+
+定向运行部门与用户的两个集成测试：
+
+```bash
+mvnd -B -ntp -T 1 clean verify \
+  -pl :loadup-modules-upms-core -am \
+  -Dskip.unit.tests=true -Dit.test=UserServiceIT \
+  -Dfailsafe.failIfNoSpecifiedTests=false
+```
+
+`test` 阶段只运行 Surefire 单测，`verify` 才会执行和检查 Failsafe 集成测试。报告分别位于 `target/surefire-reports` 与
+`target/failsafe-reports`；Failsafe verify 失败时先查看具体用例异常。
+
+#### 用户角色维护
+
+通过 `UserService.updateUser` 在同一事务中更新资料和直接角色。管理端传入 `expectedRoleIds` 防止过期表单覆盖并发授权。`UserRoleMembershipIT` 覆盖角色差量、停用账号及角色、并发授权与冲突回滚。
+
+#### 部门维护
+
+通过 `DepartmentFacade.updateDepartment` 修改部门资料。使用 `moveDepartment(deptId, newParentId)` 调整组织结构，顶级用 `"0"` 表示，根层级为 1。目标父部门必须存在且启用。删除负责人账号时，在同一事务中解除该账号的所有负责人关联。
+
+`DepartmentServiceIT` 覆盖移至顶级、后代层级、环路拒绝、并发互移、联系方式清空、删除负责人与并发指派。
+
+#### 部门与用户夹具
+
+- **创建用户**。通过计划 `insert` 一个启用的部门，并 `reserve` 本例专属用户名。框架提交后调用真实的 `UserService.createUser`。断言返回的部门 ID、部门名称，以及实际落库的用户 ID、部门归属、状态和邮箱。
+- **查询用户**。通过包含两个 `insert` 的计划在一个事务中先插入部门、再插入用户。查询真实 `UserService.getUserById` 并断言返回的部门信息。夹具用 `id + dept_id` 演示复合定位。
+- 两条用例用独立标识和 Testify 生命周期管理数据。创建时用户 ID 由服务生成，框架按用例用户名清理。查询时框架用复合键清理用户，随后清理部门。
+
+#### 数据准备与装配
+
+- `TestApplication` 使用 `@SpringBootConfiguration` + `@EnableAutoConfiguration`，由正式自动配置提供服务、Gateway、Converter、Mapper
+  和 Database 能力。
+- PostgreSQL 先运行 `schema-test-postgresql.sql` 创建测试 schema。两种数据库随后执行 `schema-test.sql` 清理测试表，再执行对应方言的 UPMS 初始迁移和 Sequence 建表 SQL。本地及 CI 共用初始化顺序。
+- `schema-test.sql` 仅重置测试数据库，包含清理旧 Sequence 表；真实消费工程仍应通过迁移管理 Sequence。
+
+角色修改使用 `RoleService.updateRole`。通过 `RoleConsistencyIT` 核对同一权限快照的并发编辑、冲突回滚、停用时保留或撤销关联、切换数据范围和移动角色层级。请求示例见[角色更新契约](#角色更新)。
+
+`PermissionHierarchyPostgresIT` 和 `PermissionHierarchyMySqlIT` 复用相同的删除与移动用例。先在一个事务读取子权限数量，再由另一事务移入子权限并提交，原事务必须拒绝删除。MySQL 用例显式使用 REPEATABLE READ，PostgreSQL 使用 READ COMMITTED。`UpmsAutoConfigurationTest` 覆盖完整树、深层链路与菜单过滤。
+
+角色查询由 `RoleQueryPostgresIT` 和 `RoleQueryMySqlIT` 复用同组用例，覆盖字面子串、组合条件、排序并列、越界分页和直接授权。 `UpmsAutoConfigurationTest` 检查空页跳过关联、跨批共享权限去重及大权限集合分批读取。
+
+分层与用例边界见 [ARCHITECTURE.md](./#loadup-modules-upms-core-实现)。
+
+### loadup-modules-upms-web
+
+模块自动引入 UPMS core、`loadup-components-oauth-server-core`、方法授权组件和 `loadup-components-webmvc`。Controller 声明
+`/auth/register`、`/upms/**` 和 `/account/security/**`，由 `loadup-components-webmvc` 统一添加 `/api` 前缀并处理 `result`、`data`
+和错误报文；认证拒绝由 Resource Server 处理。用户名密码登录由本模块的 authserver 适配提供 `/api/auth/login`；在
+`loadup.security.resource-server.permit-all` 中放行应用开放的登录与注册路径。Admin 使用邮箱重置时同时放行上表中的规则查询和重置路径。
+
+提供用户注册、用户、角色、权限、部门和本人账号安全的 Spring MVC Controller，以及授权服务器适配（登录签发与 SAS 集成）。
+业务服务与默认持久化由 `loadup-modules-upms-core` 提供。
+
+#### 自助注册
+
+只有宿主启用 [注册策略](#自助注册) 并放行 `POST /api/auth/register` 时才提供匿名注册。业务开关默认关闭，关闭时合法请求进入 Facade 后返回 `UPMS_REGISTRATION_DISABLED`。
+
+```json
+{"username":"sample_user","password":"ExampleOnly_123!","email":"sample@example.org"}
+```
+
+成功返回 `UserDetailDTO`，不签发令牌。联系方式保持未验证。该接口不提供图形或短信验证码验证，要求此能力的宿主应保持关闭。
+
+#### 登录接口
+
+认证日志记录服务端观察到的客户端 IP；部署反向代理时应在可信网络边界处理转发地址，认证入口不会直接信任客户端提供的
+`X-Forwarded-For`。已签发 JWT 在有效期内不会因改密或锁定自动撤销。
+
+前端调用 `POST /api/auth/login`，以 JSON 提交 `{"username":"admin","password":"..."}`。成功响应的 `data` 包含
+`accessToken`、`tokenType`、`expiresIn`；后续受保护请求携带 `Authorization: Bearer <accessToken>`。失败响应同样使用
+`result`、`data` 报文。设置 `loadup.security.auth-server.protocol-endpoints-enabled: false` 可关闭不需要的 OAuth2 协议端点。
+
+引入可选的 `loadup-components-springdoc` 后，可在 `/scalar` 查阅登录接口。Controller 的 `@Tag`、`@Operation`
+和字段说明会显示在页面中；登录接口通过 `@SecurityRequirements` 声明公开访问。该接口还需在
+`loadup.security.resource-server.permit-all` 中放行；实际访问规则以 Spring Security 配置为准。
+
+#### HTTP 接口
+
+Controller 接口使用 POST + JSON body。路径如下：
+
+| 能力         | 路径与操作                                                                                                  |
+|--------------|-------------------------------------------------------------------------------------------------------------|
+| 用户注册     | `/api/auth/register`                                                                                        |
+| 用户         | `/api/upms/user/{create,update,delete,detail,list,change-password,lock,unlock}`                             |
+| 角色         | `/api/upms/role/{create,update,delete,detail,list,tree,assign-to-user,remove-from-user,assign-permissions}` |
+| 权限         | `/api/upms/permission/{create,update,delete,detail,tree,user-menu}`                                         |
+| 部门         | `/api/upms/department/{create,update,delete,detail,tree,move}`                                              |
+| 本人账号安全 | `/api/account/security/{overview,logins,password}`                                                          |
+| 密码规则查询 | `GET /api/auth/password-policy`                                                                             |
+| 邮箱密码重置 | `POST /api/auth/password-reset/code`、`POST /api/auth/password-reset`                                       |
+| 用户名密码登录 | `POST /api/auth/login`                                                                                      |
+
+账号安全接口从认证主体取得用户 ID；改密请求只需 `oldPassword`、`newPassword`、`confirmPassword`。已签发 JWT 不会因改密立即失效。
+
+引入可选的 `loadup-components-springdoc` 后，在 `/scalar` 浏览这些 Controller 的 OpenAPI 文档，或从 `/v3/api-docs` 获取
+JSON。接口返回的 `result`、`data` 以实际 HTTP 报文为准；SpringDoc 默认从 Controller 返回类型生成模型。
+
+各 Controller 使用 `@Tag` 分组、`@Operation` 说明操作；公开的注册与登录接口覆盖全局 Bearer 要求。模块只依赖 Swagger
+注解，页面仍由集成方按需引入。
+
+#### 配置
+
+UPMS 登录策略使用 `loadup.modules.upms.security.login`，新密码强度使用 `loadup.modules.upms.security.password-strength`
+，公开路径使用 `loadup.security.resource-server.permit-all`。
+
+#### 接入步骤
+
+需要 HTTP 管理接口或登录签发时引入 `loadup-modules-upms-web`，自动带入 core 与默认持久化；消费方可逐接口替换 Gateway。
+仅程序化使用 UPMS 用例时引入 `loadup-modules-upms-core`。
+
+#### 自动装配
+
+- [`UpmsWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/UpmsWebAutoConfiguration.java)
+- [`UpmsAuthServerAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/authserver/UpmsAuthServerAutoConfiguration.java)
+
+设计边界与装配路径见 [ARCHITECTURE.md](./#loadup-modules-upms-web-实现)。
+
+#### 明文查看
+
+`POST /api/upms/user/sensitive`：JSON `{ "id": "target-user-id", "purpose": "CUSTOMER_SUPPORT" }`，返回原始姓名、邮箱和手机号。必须有
+`upms:user:sensitive:read` authority 及角色数据范围授权；静态管理员角色本身不足以放行。请求不得缺少用途。
+
+消费工程按需引入 `loadup-modules-audit`，默认装配可靠审计桥接；也可自行提供 `SensitiveReadAudit`
+。审计缺失或失败拒绝返回原值。默认桥接以独立事务提交，记录元数据而非原文。HTTP body、网关/代理日志和浏览器缓存需要由集成方避免采集敏感原文；宿主通过
+`loadup.webmvc.response-headers` 为 `/api/upms/user/sensitive` 配置 `Cache-Control: no-store`，模块不在 Controller 中手动设置响应头。
+
+普通用户输出仍固定脱敏。编辑时省略敏感属性保持原值，不得回写掩码。完整约定见 [UPMS README](./)。
 
 ---
 
@@ -362,3 +651,212 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 `SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
 `DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
 和载荷字段保持原有契约。
+
+### 工件边界与实现
+
+#### loadup-modules-upms-client 实现
+
+##### 密码重置边界
+
+`PasswordResetFacade` 由 Core 实现。邮件和短信发送由宿主实现 `PasswordResetEmailSender`、`PasswordResetSmsSender`。
+短信重置只通过 Java Facade 提供，发送器不负责验证码存储或密码写入。
+
+- [`AccessCheckFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AccessCheckFacade.java)
+- [`AuthenticationFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AuthenticationFacade.java)
+- [`UserQueryFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/UserQueryFacade.java)
+
+Web → App → Domain Gateway → Infrastructure；认证适配连接 UPMS 凭证校验与通用 AuthServer。
+
+```text
+业务调用 → AuthenticationService → SPI/领域契约 → 运行时实现
+```
+
+接口模块固定业务侧依赖方向；实现与默认基础设施位于 `loadup-modules-upms-core`。
+
+##### 扩展契约
+
+`UserPageQuery` 和 `RolePageQuery` 在构造时补齐页码 1、每页 20 条和各自排序默认值。构造器保留扁平 JSON 字段，分页合法性仍由校验注解与 `pagination()` 检查。密码和验证码仅用于输入。
+
+- [`AccessCheckFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AccessCheckFacade.java)
+  ：由实现方或调用方按接口定义对接。
+- [`AuthenticationFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/AuthenticationFacade.java)
+  ：由实现方或调用方按接口定义对接。
+- [`UserQueryFacade`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-client/src/main/java/io/github/loadup/modules/upms/client/facade/UserQueryFacade.java)：由实现方或调用方按接口定义对接。
+
+##### 敏感输出契约
+
+仅展示 DTO 依赖纯 Java `commons-masking` 注解，client 不依赖 WebMVC/Jackson 脱敏实现。查询入参、Command 与原值 DTO
+不使用展示注解，避免入参或签名内容被修改。普通与明文输出类型分离，禁止通过权限动态切换同一 DTO 的 serializer。
+
+#### loadup-modules-upms-core 实现
+
+- [`UpmsPersistenceAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/infrastructure/autoconfigure/UpmsPersistenceAutoConfiguration.java)
+- [`UpmsAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/autoconfigure/UpmsAutoConfiguration.java)
+- [`UpmsSecurityProperties`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/autoconfigure/UpmsSecurityProperties.java)
+- [`DepartmentService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/DepartmentService.java)
+- [`PasswordResetService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/PasswordResetService.java)
+- [`PermissionService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/PermissionService.java)
+- [`RoleService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/RoleService.java)
+- [`UserService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/UserService.java)
+- [`VerificationCodeService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/service/VerificationCodeService.java)
+- [`AccessDecisionService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/service/AccessDecisionService.java)
+- [`UserPermissionService`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/service/UserPermissionService.java)
+
+Web → App → Domain Gateway → Infrastructure；认证适配位于 web，连接 UPMS 凭证校验与通用 AuthServer。
+
+```text
+Client Service / Web Controller → 应用服务编排 → 领域服务 / Gateway → 基础设施实现
+```
+
+##### 部门树和负责人
+
+建部门时锁住父节点后计算层级。移动通过 `DepartmentGateway.move` 按 ID 顺序锁定源节点和目标父节点，再逐层锁定子树。每批最多传入 500 个父节点或更新 500 个子节点。发现目标在子树内或重复经过同一节点时抛出业务异常，整笔移动回滚。读取树时按父 ID 建立索引并迭代遍历，顶级兼容旧数据的 `NULL` 和 `"0"`，写入统一用 `"0"`。树装配由应用层负责，已移除未使用的 `DepartmentGateway.buildTree`。
+
+普通资料更新不写父节点和层级。负责人指派、用户转部门及删除用户都先锁用户，再写或锁部门。删除按 `leader_user_id` 索引清空关联并更新审计时间。自定义 Gateway 应遵守相同的事务和锁定顺序。
+
+##### 用户分页与关联装配
+
+`UserService.getUserById(IdQuery)` 和 `getUserById(String)` 都在公开入口开启独立的只读 `REPEATABLE_READ` 事务。用户资料、直接角色和部门名称来自同一个快照。创建和更新用户时直接在写事务内装配返回值，保留本次写入的资料和角色变化。
+
+`UserService.queryUsers` 在独立的只读可重复读事务内执行计数、分页和关联查询。外层未提交的写入在本次查询中不可见。单页内数据一致，跨请求翻页期间发生的增删仍可能影响 OFFSET 的位置。
+
+自定义 `UserGateway` 使用 `search(PageQuery, Filter)` 替代原分页重载。计数和记录共享筛选谓词，默认 JDBC 查询通过 `POSITION` 匹配字面子串，列表不读取密码散列。排序字段从枚举映射为固定 SQL。
+
+空页只计数。非空页通过 `RoleGateway.findRoleIdsByUserIds` 获取直接关系，再以 `RoleGateway.findByIds` 和 `DepartmentGateway.findNamesByIds` 批量读取去重后的角色和部门。每批最多 256 个 ID，保留用户分页顺序和停用角色，不展开继承权限。
+
+##### 用户角色并发控制
+
+权限变更在同一事务内执行。自定义 `PermissionGateway.lockForUpdate` 需按 ID 顺序锁定当前权限与移动目标，新增和更新时用锁定读取沿父链检查缺失与环路。删除先锁目标，再锁定查询任一直接子节点，即使 MySQL 已建立可重复读快照也不能用旧快照判断是否允许删除。确认无子节点后清理角色关联，校验权限删除行数。
+
+权限树按父 ID 分组后从根迭代挂载，分组和挂载耗时、辅助空间均为 O(n)，另有各层兄弟节点排序成本。完整树检查未挂载分支，用户菜单允许按可见性及授权过滤后只保留可达节点。同级按排序值和权限编码排列。
+
+角色列表和树在只读可重复读事务内装配。自定义 `RoleGateway` 以 `search(PageQuery, Filter)` 替代旧的分页 `findAll(PageQuery)`，计数与分页共用条件。字段从枚举映射到固定 SQL 列，方向只取 ASC 或 DESC。树按排序值和 ID 读取全部角色。上级名称优先复用当前结果，缺失的通过 `findNamesByIds` 补齐。
+
+`findPermissionIdsByRoleIds` 和 `findDepartmentIdsByRoleIds` 分别按角色分组读取关联。权限 ID 在整个结果中去重，经 `PermissionGateway.findSummariesByIds` 仅读取 ID、名称、编码和类型。每批最多 256 个 ID，不跨表 JOIN。默认实现非空列表执行计数、分页、两次关联查询，另有至多一次上级补查及每批一次权限摘要查询。空页只计数。整棵树读取一次角色，每批角色两次关联查询，每批去重权限一次摘要查询。
+
+角色编辑在同一事务内按 ID 顺序锁定角色与移动目标。创建和移动时沿父链加锁校验环路，移动后逐层锁定子角色，仅写层级和更新时间。自定义 `RoleGateway` 需实现 `lockForUpdate`、`updateProfile`、`lockPermissionIds` 和 `lockDepartmentIds`，锁持续到事务结束。直接权限及自定义部门在角色锁内读取当前关联、比较预期集合，只对新增项检查启用状态并锁定目标，保留项沿用原关联 ID。
+
+用户编辑、独立授权、撤销和删除以用户行锁串行化。自定义 `RoleGateway.replaceUserRoles` 必须在锁内读取当前直接角色，核对预期集合后只写差量。列表和详情通过 `User.isActive()` 输出 `canAssignRoles`，通过同一组锁定与过期标记计算 `canAssignRolesWhenEnabled`。用户编辑先更新启停状态，再处理角色差量。仅新增时在用户锁内重新检查启用、未锁定、账号和凭据均未过期，并按 ID 排序对新增角色取得共享锁，直到事务结束。角色删除先锁角色并检查子角色与成员。用户删除由 `UserGateway.deleteById` 在用户锁内清理关联。用户和角色引用部门时都使用共享锁，避免两个入口互相等待部门和角色的排他锁。
+
+##### 登录历史分页
+
+`LoginLogGatewayImpl` 的五个分页方法各自开启只读 `REQUIRES_NEW` 事务，隔离级别为 `REPEATABLE_READ`。总数和当页记录共享快照，超过末页仍返回实际总数。独立请求之间的新增或清理可能使偏移量分页的位置变化。登录日志统一按 `login_time DESC, id DESC` 排序。
+
+个人历史查询使用 `user_id` 等值过滤。PostgreSQL 和 MySQL 的初始脚本以 `idx_login_user_time_id (user_id, login_time DESC, id DESC)` 替换原用户单列索引，保留按时间清理和按状态筛选的独立索引。已有库升级时需评审索引替换与 Flyway 校验和。
+
+##### OAuth 首次开户
+
+`OAuthLoginStrategy.authenticate` 挂起外层事务，完成提供方调用及绑定查询。独立 Spring Bean `OAuthRegistrationService` 在本地事务中读取注册策略，委托 `UserProvisioning` 校验资料、保存账号并写入初始角色，最后保存绑定。自定义用户、角色和绑定 Gateway 须加入同一事务，绑定须保证 `(provider, open_id)` 唯一。保存失败会回滚全部写入。重查未找到原绑定时拒绝登录。
+
+外部身份必须非空且不超过 128 个字符，不截断 openId。可选昵称、头像和 unionId 为空或超出存储上限时忽略。验证结论仅用于新用户的对应联系方式，已有绑定登录不覆盖本地资料。
+
+##### 账号写入与锁定
+
+用户资料、改密、登录成功、登录失败和管理员锁定操作各自更新对应列。登录写入与改密核对当前密码摘要及账号可用状态，过期快照无法覆盖已提交的改密或锁定。登录成功还核对联系方式，并清零失败次数。自定义 `UserGateway` 实现须遵循相同的条件更新和事务边界。
+
+资料更新时，姓名、邮箱、手机号的 `null` 表示不修改，空字符串写入 SQL `NULL`。邮箱和手机号的验证标记由同一条 SQL 根据写入前的字段值分别判定，忽略调用方传入的验证标记。两种数据库均要求用户归属部门。
+
+密码登录失败在独立事务中用一条条件更新递增计数，到达阈值时同时设置临时锁。临时锁使用 `status=2` 和 `account_non_locked=false`，到期时按原锁定时间条件解锁并重读账号。手动锁定保留启用或禁用状态，覆盖临时锁后不再自动到期。管理员解锁会清空锁定时间和计数，只把临时锁状态恢复为启用，保留禁用状态。
+
+##### 验证码存储
+
+`VerificationCodeService` 通过领域端口 `VerificationCodeStore` 调用基础设施实现。默认由持久化自动配置注册 Caffeine 实现。
+显式选择 Redis 时由 `UpmsRedisVerificationAutoConfiguration` 注册 Spring Data Redis 实现，Redis 依赖由宿主选择。
+两种实现都允许宿主替换存储 Bean。登录和重置的隔离、期限及失败处理见[上级架构](./#architecture)。
+
+##### 装配规则
+
+- [`UpmsPersistenceAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/infrastructure/autoconfigure/UpmsPersistenceAutoConfiguration.java)
+  独立登记六类默认 Gateway（User、Role、Permission、Department、LoginLog、UserOAuthBinding），逐接口
+  `ConditionalOnMissingBean`，并通过 `beforeName` 先于 `UpmsAutoConfiguration` 装配；Converter 由唯一的 converter 包扫描纳入，不新增 Mapper 扫描。
+- [`UpmsAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/autoconfigure/UpmsAutoConfiguration.java)
+  仅扫描 `app` 包，注册 `PasswordEncoder`（Delegating 编码及无前缀 BCrypt 匹配回退）、`UserPermissionService` 和
+  `AccessDecisionService`。应用服务按构造依赖正常装配，缺少必需端口会暴露装配错误，不以粗粒度条件静默禁用整个 UPMS。
+- 默认适配需要既有 `JdbcClient`/`NamedParameterJdbcTemplate`、Converter、Mapper、Clock 与 `IdGenerator`；缺失时失败，不把部分缺失误判为禁用全部服务。
+
+##### 扩展契约
+
+- [`LoginStrategy`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/strategy/LoginStrategy.java)：由实现方或调用方按接口定义对接。
+- [`OAuthProvider`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/strategy/oauth/OAuthProvider.java)：由实现方或调用方按接口定义对接。
+- [`DepartmentGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/DepartmentGateway.java)、[`LoginLogGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/LoginLogGateway.java)、[`PermissionGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/PermissionGateway.java)、[`RoleGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/RoleGateway.java)、[`UserGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/UserGateway.java)、[`UserOAuthBindingGateway`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/domain/gateway/UserOAuthBindingGateway.java)：
+  由实现方或调用方按接口定义对接。
+
+##### 配置归属
+
+- [`UpmsSecurityProperties`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-core/src/main/java/io/github/loadup/modules/upms/app/autoconfigure/UpmsSecurityProperties.java)
+  绑定 `loadup.modules.upms.security`。
+
+##### 可靠敏感访问
+
+`UserSensitiveReadService` 不依赖具体审计实现，通过 `ObjectProvider<SensitiveReadAudit>` 支持普通 UPMS 无审计部署；明文操作必须有
+recorder。顺序为参数校验 → 租户范围内目标查询 → 最新角色及资源数据范围判定 → 可靠审计 → MapStruct
+输出映射。任一步失败不返回原值。禁止超级管理员短路或根据请求参数关闭审计。
+
+##### 授权批量读取
+
+`UserPermissionService` 只在单次请求内保存角色索引。直接角色查询一次，按层加载未访问的上级，停用、缺失或重复节点截断。内存遍历保留直接角色及其祖先的原判定顺序。每批最多 256 个不同 ID，查询次数随继承深度及分片数变化。
+
+- `LoginAuthorizationService` 重新核对账号状态。仅启用的直接角色产生角色码，父角色只贡献启用权限。权限详情按去重后的 ID 批量读取。
+- 菜单按授权 ID 与启用且可见的菜单取交集，允许补齐无路径容器。未授权页面不能作为容器补入。
+- 资源判定按精确权限码查找启用权限，分批筛选直接授予该权限的角色。仅为匹配角色批量读取自定义部门，并按授予角色分别判断。一次判定最多遍历一次相同的部门路径。
+- `SensitiveSubjectReader` 通过独立 Spring Bean 建立快照边界，审计不占用该快照连接。
+
+##### 权限与数据边界
+
+- **domain**：`UserPermissionService` 计算有效角色及其继承权限；`AccessDecisionService` 先核对角色授权，再按授予角色的
+  `DataScope` 检查资源所属人或部门。继承的权限使用授予该权限的角色的数据范围，循环角色链按已访问 ID 截断。
+- **infrastructure**：`upms_user_role`、`upms_role_permission`、`upms_role_department` 是关系存储，通过 Spring JDBC
+  访问；仓储实现不承载授权决策。
+- **app**：`AccessCheckService` 将 client 请求映射为领域资源属性。登录凭证、登录方式和 OAuth 提供商模型属于应用内部策略，不暴露在
+  client。Web 适配不公开可代填任意 userId 的判定端点，调用方须从可信身份上下文获取 userId。
+
+##### 测试与数据生命周期
+
+测试源码位于本模块 `src/test`。数据库集成测试使用 Testify 和 Testcontainers；`TestApplication` 只开启 Boot 自动配置，由正式自动配置负责装配顺序与条件判断，真实数据库不会替换为 Mock。
+
+本地与 CI 共用 `application.yml` 的 SQL 初始化：先重置 UPMS 测试表及 Sequence 分配元数据，再执行 UPMS 初始迁移和 Database 提供的
+`db/sequence/pg/schema.sql`。测试容器数据可清理；这些初始化脚本不得用于生产数据库。
+
+测试使用 Database 的正式 ID 与事务装配。`UserServiceIT` 通过 `@TestifyTest` 注入 `FixtureSession`，再由 `given` 执行
+`DepartmentUserFixture` 定义的计划。`UpmsAutoConfigurationTest`（过滤持久化/JDBC/ORM 类，验证自定义 Gateway 独立装配与原密码匹配）和
+`UpmsPersistenceAutoConfigurationTest`（六类默认及逐项替换）仅验证 Bean 图，不替代真实数据库测试。架构测试
+`ModuleBoundariesTest` 覆盖同一类路径上的 client、domain、app、infrastructure 与 web 包边界。
+
+#### loadup-modules-upms-web 实现
+
+- [`UpmsWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/UpmsWebAutoConfiguration.java)
+- [`UpmsAuthServerAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/authserver/UpmsAuthServerAutoConfiguration.java)
+- [`UpmsAuthenticationProvider`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/authserver/UpmsAuthenticationProvider.java)
+- [`UpmsTokenController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/authserver/UpmsTokenController.java)
+- [`AuthenticationController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/AuthenticationController.java)
+- [`DepartmentController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/DepartmentController.java)
+- [`PermissionController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/PermissionController.java)
+- [`RoleController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/RoleController.java)
+- [`UserController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/UserController.java)
+- [`AccountSecurityController`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/AccountSecurityController.java)
+
+Web → App → Domain Gateway → Infrastructure；认证适配连接 UPMS 凭证校验与通用 AuthServer。
+
+```text
+HTTP /api/** → Controller → App Service → Client DTO 响应
+```
+
+账号安全 Controller 只接受旧密码、新密码和确认值，用户 ID 取自 Resource Server 验证后的 `LoadUpUser`。登录记录查询按该 ID
+过滤；管理员用户管理 API 与本人安全 API 分开授权。
+
+`UpmsAuthenticationProvider` 在凭证校验完成后调用 core 的 `LoginAuthorizationService.load`。账号已失效时拒绝签发。角色码沿用 `ROLE_` 前缀规则，继承的权限不赋予父角色身份。
+
+##### 装配规则
+
+- [`UpmsWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/web/UpmsWebAutoConfiguration.java) 在
+  `UpmsAutoConfiguration` 与审计模块自动配置之后导入 Controller 列表，是 Web 接口的自动配置入口。
+- [`UpmsAuthServerAutoConfiguration`](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-upms/loadup-modules-upms-web/src/main/java/io/github/loadup/modules/upms/authserver/UpmsAuthServerAutoConfiguration.java)
+  在 `UpmsAutoConfiguration` 与 SAS 自动配置之后注册 `UpmsAuthenticationProvider`、`/login` 安全过滤链和按
+  `JwtEncoder` 条件创建的 `UpmsTokenController`；关闭 `loadup.security.auth-server.protocol-endpoints-enabled` 时不装配协议过滤链。
+- 两个自动配置相互独立，只引入 Web Controller 或登录适配时仍可分别装配；默认持久化由 core 提供，消费方可逐接口替换 Gateway。
+
+##### 可选审计桥接
+
+`UserSensitiveController` 使用方法权限和认证主体调用 app；`SensitiveReadAuditConfiguration` 在可选 `AuditFacade` 存在时装配默认
+recorder，并通过 `afterName` 保持在 `AuditAutoConfiguration` 之后。默认 recorder 的独立事务先提交审计元数据，异常不吞掉；无 audit
+依赖时不装配默认 recorder，app 对明文访问默认拒绝。

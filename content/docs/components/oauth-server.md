@@ -48,7 +48,46 @@ loadup:
 
 每个 binder 从后端读取仍受信任的历史公钥，OAuth Server 可以在重启后重新发布 JWKS。保留旧密钥的验签权限或公钥至少到旧 JWT 到期。
 
-详见 [架构](./#architecture)、[API](../oauth-server-api/)、[Core](../oauth-server-core/)。
+详见 [架构](./#architecture)、[API](#loadup-components-oauth-server-api)、[Core](#loadup-components-oauth-server-core)。
+
+## 按工件接入
+
+### loadup-components-oauth-server-api
+
+需要共享主体接口、OAuth 客户端管理 DTO 或路径契约的模块可在导入 Framework BOM 后引入此工件。
+
+```xml
+<dependency>
+    <groupId>io.github.loadup-cloud</groupId>
+    <artifactId>loadup-components-oauth-server-api</artifactId>
+</dependency>
+```
+
+业务身份实现可用 `LoadUpSubject.subjectId()` 暴露统一主体标识。客户端管理接入方按需复用 `OAuthClientCreateRequest`、`OAuthClientDetails` 和 `OAuthClientCredentialResponse` 等契约。运行时启用签发、验签或 JDBC 存储时，按 [Core 接入说明](#loadup-components-oauth-server-core) 配置宿主。
+
+[API 架构](./#loadup-components-oauth-server-api-实现)
+
+### loadup-components-oauth-server-core
+
+| 能力 | 实现 |
+| --- | --- |
+| 签名 | KmsTemplate + JwtEncoder |
+| 授权端 | Spring Security OAuth2 Authorization Server |
+| 资源端 | Spring Security JWT Resource Server |
+| 客户端、授权、同意存储 | Spring JDBC 标准接口及实现 |
+| 客户端生命周期管理 | OAuthClientManager，标准 RegisteredClient 字段输入，凭证仅返回一次 |
+| 回归测试 | src/test，含原 SAS、资源端及 KMS 边界用例 |
+
+各能力独立启用，默认不创建授权端或 JDBC 存储。配置、依赖与数据库归属见[组件架构](./#architecture)。
+原独立测试模块说明保存在 [TESTING.md](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-oauth-server/loadup-components-oauth-server-core/TESTING.md)，其中历史运行方式不再适用；统一在本模块运行测试。
+
+管理器提供 `create`、`get`、`updateAuthorization`、`disable`、`setCredentialExpiry` 和 `rotateCredential`。`get` 返回管理元数据且把 secret hash 置空。创建/轮换使用随机 32 字节 secret，URL-safe Base64 无填充（43 字符）；仅散列进入 JDBC 存储，明文只通过返回值交付一次，返回对象的 `toString()` 会脱敏。ID 和 client ID 创建后固定。授权更新保留 ID、client ID 与凭证；停用后没有启用/重启用方法。调用者必须通过独立管理边界认证并授权；此组件不提供管理 HTTP API，也不接入 OpenBao KV。
+
+自动装配管理器依赖单一 `DataSourceTransactionManager`（含 `JdbcTransactionManager`）、同一 DataSource 的 JDBC 操作及框架共享 Clock。管理变更在目标行锁和事务中执行，不使用启动同步或全局锁，无需额外 schema 变更。当前单 secret 轮换没有宽限期；已有 JWT 仍有效至各自过期时间。
+
+创建时尚无可锁定的行，因此在 PostgreSQL 事务内分别锁定 client ID 与注册 ID（按固定顺序的标识级 advisory lock），防止标准仓储 upsert 覆盖并发创建；唯一索引继续作为最终约束。修改已有记录使用行锁。这些锁只覆盖单次管理操作，不存在启动目录同步或全局注册锁。
+
+`OAuthClientManagement` 在生命周期管理器之上提供通用请求/响应适配：创建采用 client_credentials / client_secret_basic，授权字段支持名称、scope、audience、业务属性和令牌有效期，DTO 通过 Spring MapStruct 转换。保留的 settings/loadup 元数据不可通过业务属性覆盖。HTTP 控制器、权限及操作审计由使用方提供；Pay Admin 通过 OAuth server 的内部管理接口复用该能力。
 
 ---
 
@@ -124,3 +163,23 @@ Pay 特定的旧 settings 清理由 Pay 自身迁移负责。
 创建时尚无可锁定的行，因此在 PostgreSQL 事务内分别锁定 client ID 与注册 ID（按固定顺序的标识级 advisory lock），防止标准仓储 upsert 覆盖并发创建；唯一索引继续作为最终约束。修改已有记录使用行锁。这些锁只覆盖单次管理操作，不存在启动目录同步或全局注册锁。
 
 版本 0 的签名始终按 alias 选择当前密钥。动态 JWKS 通过 `KmsTemplate.verificationKeys(alias)` 读取仍受信任的版本，公钥指纹组成 JWT 的 `kid`。
+
+### 工件边界与实现
+
+#### loadup-components-oauth-server-api 实现
+
+##### 契约边界
+
+`LoadUpSubject` 统一主体标识，`OAuthClientSettings` 定义客户端启用状态等元数据键。`OAuthClientManagementPaths` 与管理请求、授权视图和凭证响应定义适配层可复用的协议契约。API 发布独立轻量 JAR，签发、认证、事务、密码编码与存储实现归 Core 和宿主应用。
+
+管理适配器用授权视图返回标准客户端信息。创建和轮换时通过专用凭证响应交付新 secret，调用方按敏感字段处理该结果。宿主负责管理入口的认证、授权和审计。
+
+[API 接入](./#loadup-components-oauth-server-api) · [OAuth Server 总体设计](./#architecture) · [Core 实现](#loadup-components-oauth-server-core-实现)
+
+#### loadup-components-oauth-server-core 实现
+
+实现签发、资源端验证、可选 JDBC 存储和数据库客户端生命周期管理；按角色分包和独立自动配置，详见[组件架构](./#architecture)。
+
+`OAuthClientManager` 使用标准 `RegisteredClient` 字段作为输入。它生成并仅一次返回明文凭证，存储端只收到密码散列。授权更新保留注册 ID、client ID 和凭证；停用及凭证到期由协议仓储在查找时执行过滤。每次签发还会核对当前 grant、scope 与凭证。管理写入使用单条记录的 JDBC 行锁和本地事务；自动装配要求单一 `DataSourceTransactionManager`（包括 `JdbcTransactionManager`）、同库 JDBC 与共享 Clock。没有新增数据库列或公开 HTTP 管理 API。
+
+资源服务器在过滤层处理认证和授权失败：普通 Web API 返回 HTTP 200 `FailureResponse`，`/api/internal` 及共享配置 `loadup.internal-api.path-prefixes` 返回 HTTP 401/403 `ServiceResult`，响应不包含 decoder 细节。内部路径由 runtime 的 `InternalApiPathMatcher` 统一判定，WebMVC 使用同一 Bean。

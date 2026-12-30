@@ -22,11 +22,11 @@ Admin BFF 根据 UPMS 用户权限受理管理命令，再通过目标受众的 
 
 ## 子模块入口
 
-- 客户端契约的[接入](../merchantcenter-client/)与[设计](../merchantcenter-client/#architecture)。
-- 服务实现的[接入](../merchantcenter-service/)与[设计](../merchantcenter-service/#architecture)。
-- 启动装配的[接入](../merchantcenter-bootstrap/)与[设计](../merchantcenter-bootstrap/#architecture)。
+- 客户端契约的[接入](#loadup-pay-merchantcenter-client)与[设计](./#loadup-pay-merchantcenter-client-实现)。
+- 服务实现的[接入](#loadup-pay-merchantcenter-service)与[设计](./#loadup-pay-merchantcenter-service-实现)。
+- 启动装配的[接入](#loadup-pay-merchantcenter-bootstrap)与[设计](./#loadup-pay-merchantcenter-bootstrap-实现)。
 
-- [签约、额度发布与订单准入](../merchantcenter-contract/)
+- [签约、额度发布与订单准入](#loadup-pay-merchantcenter-contract)
 
 ## 多门店收款
 
@@ -49,12 +49,58 @@ Admin 使用 `POST /api/merchantmng/merchants/page` 组合筛选。示例 `{"nam
 
 门店准入同时冻结所属商户和门店的编码、名称。管理端可用 `POST /api/merchantmng/collections/stores` 传入商户 `id` 获取门店候选，包含已停用门店，以便查询历史交易。
 
+## 按工件接入
+
+### loadup-pay-merchantcenter-bootstrap
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-merchantcenter-bootstrap:0.0.1-SNAPSHOT`。
+
+可执行应用入口为 `io.github.loadup.merchantcenter.MerchantcenterApplication`。默认 HTTP 端口为 8080；`local` profile 使用 8083。主要配置位于 `src/main/resources/application.yml`，本地覆盖位于 `application-local.yml`。
+
+启动前需提供 PostgreSQL 的 `MERCHANTCENTER_JDBC_URL`、`MERCHANTCENTER_JDBC_USERNAME`、`MERCHANTCENTER_JDBC_PASSWORD`，JWT 验证配置 `JWT_ISSUER_URI`、`JWT_JWK_SET_URI`，以及 `DEPLOYMENT_CODE` 和 `DEPLOYMENT_DATABASE_SCHEMA`。资源服务器 audience 使用应用名 `merchantcenter`。Flyway 仅扫描 `db/migration/pay/postgresql/merchantcenter`。
+
+应用提供的接口均为 POST JSON：商户管理 `/api/internal/v1/merchantcenter/management/merchants/{create,update,page,detail,status}`、关系和授权管理 `/api/internal/v1/merchantcenter/management/{relationships,grants}/{create,revoke}`、商户摘要 `/api/internal/v1/merchantcenter/profiles/detail`、资格校验 `/api/internal/v1/merchantcenter/eligibility/authorize`。管理和内部接口需按对应权限认证；此应用不提供浏览器管理页面。管理 BFF 的真实 issuer/audience 联调仍需运行验收。
+
+服务职责见 [Merchant Center 架构](./#architecture)和[bootstrap 架构](./#loadup-pay-merchantcenter-bootstrap-实现)。
+
+### loadup-pay-merchantcenter-client
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-merchantcenter-client:0.0.1-SNAPSHOT`。
+
+本模块为 Merchant Center 提供可供应用层调用的 Facade、命令、查询、DTO、结果码和 HTTP Service 契约。需要商户主档、关系、动作授权或资格校验的调用方依赖本模块；运行时 HTTP 代理由调用方应用装配，需配置 Merchant Center 服务地址，并使用 audience 为 `merchantcenter`、权限符合目标端点要求的访问令牌。
+
+管理契约定义在 `MerchantManagementHttpService`，资格校验定义在 `CustomerHttpService`，安全商户摘要查询定义在 `MerchantProfileHttpService`。`CustomerHttpService` 是保留的 Java 类型名，不代表独立 customer 服务。
+
+请求响应与安全约束见 [客户端契约架构](./#loadup-pay-merchantcenter-client-实现)、[Merchant Center 服务架构](./#architecture)和[Pay 总体架构](../#architecture)。
+
+### loadup-pay-merchantcenter-contract
+
+工件为 io.github.loadup-cloud:loadup-pay-merchantcenter-contract，由 MerchantCenter Bootstrap 加载。配置静态码产品 ID、Task Worker、ProductCenter 和 LimitCenter 服务身份。签约读取冻结方案，订单准入读取本地商户、门店、方案分配和合约。配置示例见[门店收款](#多门店收款)。
+
+管理员通过 /api/internal/v1/merchantcenter/management/merchant-contracts/preview 预览，确认后向同前缀的 sign 提交相同结构。示例中的 ID 需替换为已发布方案、对应产品和商户。
+
+~~~json
+{"merchantId":"M1","productId":"P1","planVersionId":"V1","requestKey":"request-1","values":{"refund.enabled":"false"}}
+~~~
+
+额度发布时，`limit.policyRef` 表示销售方案中的策略模板引用。首次发布按商户和模板引用生成策略 ID，订单准入按同一规则校验。已按原引用发布的商户保留原绑定和计数器。
+
+### loadup-pay-merchantcenter-service
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-merchantcenter-service:0.0.1-SNAPSHOT`。
+
+本模块是可复用的 Merchant Center 业务 JAR，包含 domain、app、infrastructure 包，不是独立可执行应用。它提供商户主档、经营状态、关系、逐项动作授权、资格判断和安全商户事实查询；持久化使用本服务商户数据库。调用方通过 `loadup-pay-merchantcenter-client` 中的 Facade 使用服务。
+
+迁移资源位于 `src/main/resources/db/migration/pay/postgresql/merchantcenter`，由 bootstrap 配置的 Flyway 扫描。运行 HTTP 服务请依赖 `loadup-pay-merchantcenter-bootstrap` 并配置 PostgreSQL、部署 schema 与 JWT 资源服务器；本模块本身不启动 HTTP 端口。
+
+职责和事务边界见 [服务架构](./#loadup-pay-merchantcenter-service-实现)、[Merchant Center 总体架构](./#architecture)及[Pay 总体架构](../#architecture)。
+
 ---
 
 <a id="architecture"></a>
 ## 设计与实现
 
-MerchantCenter 持有商户主档、经营状态、关系及逐项动作授权。内部接口分别提供管理、商户摘要和资格核验。[商户合约模块](../merchantcenter-contract/#architecture) 在本地读取商户事实，签约时调用 ProductCenter。 [接入与配置](./)
+MerchantCenter 持有商户主档、经营状态、关系及逐项动作授权。内部接口分别提供管理、商户摘要和资格核验。[商户合约模块](#loadup-pay-merchantcenter-contract-实现) 在本地读取商户事实，签约时调用 ProductCenter。 [接入与配置](./)
 
 ### 身份与资格
 
@@ -84,3 +130,91 @@ Admin 在 UPMS 校验操作员权限，使用面向 MerchantCenter 的 SERVICE J
 merchant_store 归商户。merchant_collection_assignment 按商户、产品、作用域类型及作用域 ID 唯一，同时保存随机 codeId。商户默认和门店覆盖可以共用同一不可变 RoutingProfile。Admin 通过 Payment 查询归属和有序规则，只把渠道、接入模式、支付方式的集合与方案引用写入 MerchantCenter。浏览器无权提交该集合。合约中可省略 channel.routingProfileRef。
 
 配置写入和首次准入都先锁商户产品合约，再校验门店归属及营业状态。门店未指定时继承商户默认，再继承签约默认。显式停用、无可用引用或能力交集为空则拒绝。首次准入冻结 storeId、最终 profileRef 和能力交集。Payment 按原方案有序规则锁定同商户的有效绑定。付款尝试冻结渠道身份。退款沿用原成功付款和渠道绑定版本，不读取现行门店设置。
+
+### 从签约到创单
+
+```mermaid
+sequenceDiagram
+    participant M as MerchantCenter
+    participant P as ProductCenter
+    participant L as LimitCenter
+    participant A as Acquire
+    M->>P: 在签约事务外读取冻结方案
+    P-->>M: 产品身份、方案、摘要和截止时间
+    M->>M: 核验并写入合约版本和最终条款
+    opt 管理端发起额度准备
+        M->>L: Task 按发布身份激活策略
+        L-->>M: 激活回执
+    end
+    A->>M: 原商户身份和订单标识
+    alt 已受理的相同请求
+        M-->>A: 重放原结果
+    else 首次准入
+        M->>M: 核验授权、合约、门店和所需额度回执
+        M-->>A: 返回冻结条款或拒绝原因
+    end
+```
+
+签约时依赖目录服务，创单时读取本地合约。准入调用超时后，Acquire 保留创单意图并按原订单恢复，详见[收单事务](../acquire/#architecture)。
+
+### 工件边界与实现
+
+#### loadup-pay-merchantcenter-bootstrap 实现
+
+本模块是可执行边界：`MerchantcenterApplication` 启动 Spring Boot，适配器暴露经过认证的 HTTP 入口，并装配可复用的 [Merchant Center Service](#loadup-pay-merchantcenter-service-实现) 与 [Client 契约](#loadup-pay-merchantcenter-client-实现)。应用扫描限制在 Merchant Center 包；Service 通过 Boot auto-configuration imports 被发现，不把 Pay 其他领域包加入扫描范围。
+
+##### HTTP 入口
+
+- `MerchantController` 提供商户管理命令与查询。
+- `MerchantAuthorizationController` 管理关系和动作授权。
+- `MerchantProfileController` 提供供受信服务查询的安全商户摘要。
+- `MerchantEligibilityController` 执行商户交易资格校验。
+
+业务 API 使用 JSON 请求和标准成功/失败响应。部署配置要求资源服务器验证 JWT 的签名、issuer、audience 与权限。操作者身份从认证上下文派生；部署标识与 schema 来自本地配置，不信任请求体或任意租户 header。该服务只开放内部 API，不提供公网商户管理界面。
+
+##### 启动与持久化装配
+
+`application.yml` 读取 `MERCHANTCENTER_JDBC_*`，启用 Flyway 并将扫描范围限定到 `classpath:db/migration/pay/postgresql/merchantcenter`，JWT audience 默认为 `spring.application.name`（`merchantcenter`）。`application-local.yml` 配置本地 PostgreSQL 和 8083 端口；默认端口为 8080。就绪探针包含数据库健康状态。
+
+管理 BFF 转发的原操作者令牌仍需由本应用独立验证；issuer/audience 信任关系未通过联调前，不能仅凭 BFF 路由存在认定管理流程可用。更多业务数据与事务边界见[服务架构](#loadup-pay-merchantcenter-service-实现)及[Pay 总体架构](../#architecture)。
+
+#### loadup-pay-merchantcenter-client 实现
+
+client 持有 Facade、Command/Query/DTO、结果码和标准声明式接口 `client.http.CustomerHttpService`，不包含 Protobuf、Dubbo 存根或 Wire mapper。
+
+`POST /api/internal/v1/merchantcenter/eligibility/authorize` 接收 MerchantActionAuthorizeCommand，内部 Controller 使用 `@InternalApi` 返回 `ServiceResult<MerchantEligibilityDTO>`：成功和业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403。`CustomerHttpService` 返回 `ServiceResult<MerchantEligibilityDTO>`，消费方 infrastructure 通过 `ServiceInvoker` 和 `RemoteErrorMapper` 白名单解包；不能将认证、系统、传输或解码失败解释为无资格。
+
+merchantcenter bootstrap 中 的 MerchantEligibilityController 调用 MerchantEligibilityFacade；主体来自 Resource Server 校验后的 JWT，部署租户来自本地 DatabaseTenant。
+productcenter infrastructure 用现有 HttpTemplate.serviceClient 注册标准接口，按服务配置 base-url，逐次传入符合 merchantcenter audience 的 bearer。
+
+所有资格事实校验、事务边界与授权语义保留，见 [业务架构](./#architecture) 和 [总体架构](../#architecture)。
+
+`CustomerHttpService` 是当前代码中保留的 Java 类型名，所属应用为 merchantcenter；它不表示存在独立 customer 服务。
+
+#### loadup-pay-merchantcenter-contract 实现
+
+管理请求在事务外向 ProductCenter 取得有效期最长 60 秒的方案包并核对摘要。新签和追加版本在本地检查产品身份、商户状态、有效期、选择数量及策略，写入合约和条款。重复请求先查签约回执。准入在本地事务中核验动作授权，锁定合约头并检查额度 ACK，已受理订单按原身份重放。
+
+额度准备仍由管理端显式发起。Task 调用 LimitCenter，失败按原发布身份恢复。审批会签、预排期及独立许可台账尚未接入。产品规则、映射器和商业 DTO 暂由 ProductCenter 工件提供。
+
+分配方案时，Admin 在写入前向 Payment 校验已发布的方案版本。MerchantCenter 保存能力集合，准入事务不访问 Payment。按合约头、门店顺序加锁，先检查停用，再收窄签约能力并冻结门店与路由。静态码预览不生成准入，首次创单重新校验。
+
+#### loadup-pay-merchantcenter-service 实现
+
+本模块把 Merchant Center 的 domain、app 与 infrastructure 放在同一发布单元中，保持包级依赖边界。可复用 Java 契约由 [client](#loadup-pay-merchantcenter-client-实现) 定义，HTTP 与安全装配由 [bootstrap](#loadup-pay-merchantcenter-bootstrap-实现) 负责。
+
+##### 领域与应用
+
+- `domain.model` 定义 `Merchant`、`MerchantRelationship`、`MerchantActionGrant`、状态和商户事实；领域对象表达商户资料、关系及授权状态。
+- `app.service` 执行商户创建、更新、查询、状态变更、关系与授权命令；`CustomerService` 汇总资格校验，`MerchantIdentity` 负责资格判断所需身份事实。
+- `app.security` 提供经过适配器认证的调用主体抽象。请求中的操作者字段不能替代 Resource Server 验证所得身份。
+
+##### 持久化与事务
+
+`infrastructure.repository` 实现领域 Gateway，`dataobject`、`mapper`、`converter` 负责数据库记录和领域模型映射。商户主档、关系、动作授权及其 Flyway 迁移归本服务所有；迁移位于 `src/main/resources/db/migration/pay/postgresql/merchantcenter`。GlobalUnique 与 ID/序列分配使用共享组件。
+
+创建、授权、撤销和资格判断在同一数据库执行短事务；按商户主档行锁串行化授权变更与资格判断，数据库唯一约束兜底并发。资格检查同时核对有效商户关系及相应动作授权。撤销保留资源身份与版本历史，不能把授权自动迁移到新关系。
+
+##### 系统边界
+
+商户合约数据归 Product Center，本模块不复制或直接访问合约表。Merchant Center 通过受控接口提供商户摘要和资格结果；调用凭证、HTTP 路由及服务间信任配置属于应用装配，详见 [bootstrap 架构](#loadup-pay-merchantcenter-bootstrap-实现)。整体数据与身份边界见[Pay 总体架构](../#architecture)。

@@ -27,11 +27,11 @@ HSM 硬件保护。既有密钥的策略由运维检查，创建请求不会重�
 
 ## Database 接入
 
-引入 `loadup-components-kms-binder-database`，设置 `loadup.kms.enabled=true`、`loadup.kms.binder=database` 和 `loadup.kms.database.file-id`。应用启动时读取指定密钥文件。建表、导入、切换和停用见 [Database binder 接入说明](../kms-binder-database/)。
+引入 `loadup-components-kms-binder-database`，设置 `loadup.kms.enabled=true`、`loadup.kms.binder=database` 和 `loadup.kms.database.file-id`。应用启动时读取指定密钥文件。建表、导入、切换和停用见 [Database binder 接入说明](#loadup-components-kms-binder-database)。
 
 ## Aliyun 接入
 
-引入 `loadup-components-kms-binder-aliyun` 并设置 `loadup.kms.binder=aliyun`。使用阿里云 KMS Java SDK V2.0 的区域共享网关，支持 ECS/ECI 实例 RAM Role 或 AK/SK 凭据，业务代码使用 KMS alias，签名和密文携带原生密钥版本。配置与能力矩阵见 [Aliyun binder](../kms-binder-aliyun/)。
+引入 `loadup-components-kms-binder-aliyun` 并设置 `loadup.kms.binder=aliyun`。使用阿里云 KMS Java SDK V2.0 的区域共享网关，支持 ECS/ECI 实例 RAM Role 或 AK/SK 凭据，业务代码使用 KMS alias，签名和密文携带原生密钥版本。配置与能力矩阵见 [Aliyun binder](#loadup-components-kms-binder-aliyun)。
 
 ## OpenBao 接入
 
@@ -134,9 +134,9 @@ String currentValue = secrets.get("payments-api-token");
   创建需要 `create`，更新需要同一路径的 `patch` 和 `<mount>/metadata/<name>` 的 `read`。更新用当前版本执行比较并写入，遇到并发变更会失败。
   [OpenBao KV v2](https://openbao.org/docs/secrets/kv/kv-v2/)
 - **Local** 将 AES-GCM 密文写入 `loadup.kms.local.secret-directory`，应用重启后用同一个目录和 AES 密钥读取。
-  [Local 接入](../kms-binder-local/#字符串凭据)
+  [Local 接入](#字符串凭据)
 - **Database** 将 AES-GCM 密文写入应用 schema 的 `kms_secret` 表，应用重启后用同一个 schema 和 AES 密钥读取。
-  [Database 接入](../kms-binder-database/#字符串凭据)
+  [Database 接入](#字符串凭据)
 
 ## 密钥管理与导入
 
@@ -206,9 +206,266 @@ mvn clean -pl loadup-components/security/loadup-components-kms -am test \
 
 ## Local binder
 
-引入 `loadup-components-kms-binder-local` 依赖，设置 `loadup.kms.enabled=true`（`loadup.kms.binder` 默认为 `local`），可由应用提供 `LocalKmsKeyStore` Bean，或使用 [local binder 的文件加载配置](../kms-binder-local/)。Bean 包含已加载的 Java KeyStore 和各密钥条目共用的密码；集成方负责生成、导入和持久化 KeyStore，加载器只读打开既有文件。RSA 私钥条目需要证书链，AES 密钥使用 SecretKeyEntry。可用 Java 的 KeyPairGenerator 和 KeyGenerator 生成密钥，RSA 条目还需配套证书。
+引入 `loadup-components-kms-binder-local` 依赖，设置 `loadup.kms.enabled=true`（`loadup.kms.binder` 默认为 `local`），可由应用提供 `LocalKmsKeyStore` Bean，或使用 [local binder 的文件加载配置](#loadup-components-kms-binder-local)。Bean 包含已加载的 Java KeyStore 和各密钥条目共用的密码；集成方负责生成、导入和持久化 KeyStore，加载器只读打开既有文件。RSA 私钥条目需要证书链，AES 密钥使用 SecretKeyEntry。可用 Java 的 KeyPairGenerator 和 KeyGenerator 生成密钥，RSA 条目还需配套证书。
 
 本地实现支持 RSA SHA-256 签名和验签、AES-GCM 加解密以及公钥和元数据查询。别名对应 KMS 密钥名，目前只支持版本 1，不提供密钥轮换或管理接口。本地密文使用 `local:v1:` 前缀，与 OpenBao 密文不可互换；切换后端前须保留原有后端以解密历史数据。不要把密码或密钥写入普通配置文件。
+
+## 按工件接入
+
+[api](#loadup-components-kms-api) · [binder-aliyun](#loadup-components-kms-binder-aliyun) · [binder-database](#loadup-components-kms-binder-database) · [binder-local](#loadup-components-kms-binder-local) · [binder-openbao](#loadup-components-kms-binder-openbao) · [keystore](#loadup-components-kms-keystore)
+
+### loadup-components-kms-api
+
+坐标：io.github.loadup-cloud:loadup-components-kms-api，版本由 LoadUp BOM 管理。
+
+提供 KmsTemplate、KmsKeyRef、KmsSignature、KmsCiphertext、元数据和管理接口契约。仅依赖 commons-error/commons-json，不装配后端或发起网络调用。
+运行时选择一个 binder；默认推荐 local，需要远程 Transit 时选 OpenBao。构造器注入 KmsTemplate，使用 sign/verify/encrypt/decrypt/publicKey/metadata。
+
+名称、版本、算法和密文字节属于契约；不要从不可信请求决定密钥引用。密文由产生它的 binder 解密。
+
+`new KmsKeyRef(name)` 与 `KmsKeyRef.latest(name)` 等价，默认版本为 0。使用云端原生版本的 binder 可通过结果的 `keyRef()` 返回实际密钥版本，用于之后按原密钥验签或解密。
+
+`currentSigningKey(alias)` 返回实际签名版本及公钥，`verificationKeys(alias)` 列出该 alias 仍受信任的公钥。按指纹调用 `verify` 时由业务提供可信 alias，binder 从后端筛选匹配的版本。
+
+`KmsSecretManager` 是可选的字符串凭据接口，支持按名称创建、更新及读取当前值。运行时由选中的 binder 装配，配置见 [接入说明](#字符串凭据管理)。
+
+### loadup-components-kms-binder-aliyun
+
+引入 BOM 管理的 `io.github.loadup-cloud:loadup-components-kms-binder-aliyun`，使用阿里云 Java SDK V2.0（
+`com.aliyun:kms20160120`）的区域共享网关。业务代码注入 `KmsTemplate`，密码操作在阿里云 KMS 执行。
+
+#### 能力矩阵
+
+| 能力       | 契约                                                                                                |
+|------------|-----------------------------------------------------------------------------------------------------|
+| 签名验签   | RSA 2048 / 3072 位，SHA-256 PKCS#1 v1.5 或 RSA-PSS                                                  |
+| 加解密     | `Aliyun_AES_256` 对称密钥。单次加密可以传入 1 到 6144 字节                                          |
+| 密钥读取   | `DescribeKey` 查询状态、类型及对称主版本，`ListKeyVersions` 获取 RSA 版本，`GetPublicKey` 查询公钥  |
+| 密钥定位   | 应用传入的密钥名对应阿里云 `alias/<名称>`                                                           |
+| 版本       | 签名和密文携带 KMS 返回的原始密钥及版本 ID                                                          |
+| 凭证       | ECS/ECI 实例 RAM Role 或 RAM 用户 AK/SK                                                             |
+| 密钥管理   | 在阿里云控制台或管理流程中创建、轮换和导入密钥                                                      |
+| 字符串凭据 | 可选的 `KmsSecretManager`，通过 `CreateSecret`、`PutSecretValue`、`GetSecretValue` 管理通用文本凭据 |
+
+#### 配置
+
+先在目标地域准备已启用的 KMS 实例及密钥别名。实例须启用共享网关访问，运行身份需要对业务密钥具有相应密码操作权限以及
+`DescribeKey` 和 RSA 的 `ListKeyVersions` 读取权限。应用默认使用区域公网共享网关，也可显式选择同地域的 VPC
+共享网关。参见 [阿里云 SDK 和网关说明](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/classic-kms-sdkclassic-kms-sdk)。
+
+```yaml
+loadup:
+  kms:
+    enabled: true
+    binder: aliyun
+    aliyun:
+      region-id: cn-hangzhou
+      credentials:
+        type: ecs-ram-role
+        # role-name: loadup-kms
+      # endpoint: kms-vpc.cn-hangzhou.aliyuncs.com
+      connect-timeout: 3s
+      read-timeout: 10s
+```
+
+业务代码只需传入别名后缀，省略版本时默认为 0，表示使用当前密钥。例如，`new KmsKeyRef("merchant-signing")` 会让 binder 把
+`alias/merchant-signing` 直接放入请求的 `KeyId` 字段。应用部署只需配置连接及凭据，无需建立映射表。
+
+##### 访问凭据
+
+使用默认装配时，通过 `loadup.kms.aliyun.credentials.type` 显式选择凭据。
+
+| 类型           | 配置                                                                                                                                           |
+|----------------|------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ecs-ram-role` | 将 RAM 角色绑定到运行应用的 ECS 或 ECI 实例。可用 `credentials.role-name` 指定角色名。SDK 通过 IMDSv2 获取并刷新临时凭据。                     |
+| `access-key`   | 将上例的类型改为 `access-key`，通过部署环境注入 `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`。缺少任一值时应用启动失败。 |
+
+应用也可提供一个已配置的 `com.aliyun.kms20160120.Client`
+Bean，自行管理凭据。参见阿里云 [KMS 访问凭据配置](https://help.aliyun.com/zh/kms/key-management-service/developer-reference/secrets-manager-client)
+和 [Java V2.0 SDK 凭据配置](https://help.aliyun.com/zh/sdk/developer-reference/v2-manage-access-credentials)。
+
+#### 所用 SDK
+
+`kms20160120` 是阿里云 KMS Java SDK V2.0，提供签名、验签、加解密和密钥元数据接口。`alibabacloud-secretsmanager-client-v2` 的
+Java 接入入口按 Secret
+名称读取及缓存凭据，例如数据库密码。参见 [阿里云 KMS OpenAPI Java SDK](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/install-the-alibaba-cloud-sdk-java)
+和 [凭据客户端文档](https://help.aliyun.com/zh/kms/key-management-service/developer-reference/secrets-manager-client)。
+
+设置 `loadup.kms.secrets-enabled=true` 后，binder 使用同一个 `kms20160120` 客户端执行凭据生命周期操作。写入时生成版本
+ID，读取时使用 KMS 当前版本 `ACSCurrent`。接入与权限见 [字符串凭据管理](#字符串凭据管理)。
+
+#### 轮换与历史数据
+
+```java
+var alias = new KmsKeyRef("merchant-signing");
+var signature = kms.sign(alias, KmsSignatureAlgorithm.RSA_SHA256_PKCS1, message);
+var signingKey = signature.keyRef();  // 随业务记录可信保存
+boolean valid = kms.verify(signingKey, signature, message);
+```
+
+RSA 签名需要 `KeyVersionId`。binder 按 alias 查询 RSA 密钥的版本，并将该版本和 alias 传给签名接口。对称加密由 KMS
+选择当时的主版本。签名和密文的 `providerVersion()` 返回实际使用的 `keyId` 和 `versionId`。
+
+对称密钥在同一主密钥内轮换后，`kms.decrypt(alias, ciphertext)` 仍能读取旧版本。若 alias 已改绑到另一把对称主密钥，解密时传入原业务记录中可信保存的
+`ciphertext.keyRef()`，并保留原密钥及对应权限。
+
+##### RSA 签名密钥轮换
+
+密钥管理流程给当前及保留的 RSA 密钥设置同一标签 `loadup-signing-alias=<alias 后缀>`。例如，`alias/merchant-signing` 对应
+`loadup-signing-alias=merchant-signing`。先给新密钥设置标签，再更新 alias。旧密钥保留标签和 Enabled
+状态，直到旧签名过期或需要撤销信任。业务运行身份需要 `ListKeys`、`ListResourceTags`、`DescribeKey`、`ListKeyVersions`、
+`GetPublicKey` 及所需的签名、验签操作权限。标签修改权限由密钥管理流程持有。
+
+binder 分页查找候选密钥并核对同一记录的完整标签键值和 CMK ID。请求中的指纹只能从这个可信集合选择验签密钥。JWT 的 JWKS
+也从同一集合读取公钥。 [ListKeys](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-listkeys) · [ListResourceTags](https://help.aliyun.com/zh/kms/key-management-service/developer-reference/api-kms-2016-01-20-listresourcetags)
+
+Aliyun 使用原生版本引用，公共模型中的整数版本字段为 0。OAuth Server 和请求签名组件在版本 0 模式下按公钥指纹标识签名，由
+binder 回查阿里云密钥。旧版 `aliyun:vN:` 密文仍按原始加密上下文解密。只有旧整数编号和签名字节的历史记录，在 alias
+改绑后需要从可信档案取得原密钥版本或公钥。
+
+### loadup-components-kms-binder-database
+
+引入 BOM 管理的 `io.github.loadup-cloud:loadup-components-kms-binder-database`，并提供 PostgreSQL JDBC 驱动和指向应用 schema 的数据源。应用按文件 ID 读取一份 PKCS#12，业务代码照常注入 `KmsTemplate`。
+
+#### 能力矩阵
+
+| 能力 | 行为 |
+| --- | --- |
+| 文件管理 | `DatabaseKmsKeyFiles.importFile` 校验后保存文件，单个文件最大 4 MiB。文件 ID 在停用后仍保留。 |
+| 停用 | `retireFile` 逻辑停用指定文件，后续加载失败。已启动的实例继续使用内存中的密钥。 |
+| 业务操作 | RSA SHA-256 PKCS#1/PSS 签名、验签及公钥读取；AES-GCM 加解密。 |
+| 密钥引用 | KeyStore 别名对应密钥名称，版本为 1。使用相同密钥时可读取 local binder 生成的 `local:v1:` 密文。 |
+| 字符串凭据 | `KmsSecretManager` 按名称创建、更新及读取，`kms_secret` 表保存当前密文。 |
+
+#### 首次导入
+
+在目标 schema 执行组件提供的 [PostgreSQL 建表脚本](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-kms/loadup-components-kms-binder-database/src/main/resources/db/schema/kms_key_file.sql)。准备一份受密码保护的 PKCS#12，RSA 支持 2048、3072 和 4096 位，私钥条目须附证书链。AES 使用 256 位 SecretKeyEntry。文件中的密钥条目共用一个条目密码，推荐使用小写字母、数字、下划线和连字符命名别名。
+
+在有写权限的管理进程中执行以下代码。示例中的 `adminDataSource` 指向目标 schema，两个 `char[]` 密码来自部署的 Secret，两个密码相同时可传入同一数组。
+
+```java
+var files = new DatabaseKmsKeyFiles(adminDataSource);
+try (var input = Files.newInputStream(Path.of("/run/secrets/payments.p12"))) {
+    files.importFile("payments-2026", input, storePassword, keyPassword);
+} finally {
+    Arrays.fill(storePassword, '\0');
+    Arrays.fill(keyPassword, '\0');
+}
+```
+
+文件 ID 支持 1 至 64 个字母、数字、下划线或连字符。首次导入须在业务应用启动前完成。以相同 ID 再次导入会失败并保留原记录。
+
+#### 业务应用配置
+
+```yaml
+loadup:
+  kms:
+    enabled: true
+    binder: database
+    database:
+      file-id: payments-2026
+      key-store-password-env: KMS_KEYSTORE_PASSWORD
+      # key-password-env: KMS_KEY_PASSWORD
+```
+
+运行身份只需对 `kms_key_file` 有 SELECT 权限。密码配置填写 Spring Environment 属性名。条目密码默认使用文件密码。缺少指定文件或密码、文件无法解析、条目密码错误会导致启动失败。
+
+需要在管理应用中注入 `DatabaseKmsKeyFiles` 时，设置 `loadup.kms.management-enabled=true`，并给管理数据源授予 INSERT 和更新停用时间、更新时间的权限。在管理流程中调用 `files.retireFile("payments-2026")`，首次停用返回 true。
+
+#### 字符串凭据
+
+在目标 schema 执行 [`kms_secret` 建表脚本](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-kms/loadup-components-kms-binder-database/src/main/resources/db/schema/kms_secret.sql)。使用 Flyway 的应用可将脚本纳入自己的增量迁移。
+设置 `loadup.kms.secrets-enabled=true`，并用 `loadup.kms.secret-key-alias` 指定已导入 PKCS#12 中的专用 AES 条目。
+为应用身份按需授予 `kms_secret` 的 SELECT、INSERT 和 UPDATE 权限。重启或更换 PKCS#12 文件时，保留原 AES 条目即可继续读取已保存的凭据。
+
+#### 更换文件
+
+以新 ID 导入文件，更新 `file-id` 并重启所有使用该文件的实例。文件 ID 用于选取 Keystore，业务密文和签名里记录的是密钥别名和版本。同名 RSA 签名密钥轮换时，在新 PKCS#12 中用原 alias 保存新私钥，并用 `<alias>.history.<label>` 的受信证书条目保留旧公钥。应用重新加载新文件后可按公钥指纹验签或发布历史公钥。处理旧密文时仍需保留对应的原加密密钥条目。迁移完成后可停用旧文件。紧急撤销时需同时终止或重启持有旧密钥的实例。
+
+### loadup-components-kms-binder-local
+
+坐标：io.github.loadup-cloud:loadup-components-kms-binder-local，版本由 LoadUp BOM 管理；传递引入 kms-api。
+显式设置 loadup.kms.enabled=true，binder 默认为 local。应用可独立提供 `KmsTemplate` 或 `KmsSecretManager` Bean。
+
+#### 能力矩阵
+
+| 能力 | 契约 |
+| --- | --- |
+| 装配 | 应用提供 LocalKmsKeyStore，或显式配置文件加载 |
+| 文件加载 | Spring Resource 位置、可配置 KeyStore 类型；默认 PKCS12，只读加载 |
+| 密码 | 从指定的 Spring Environment 属性名读取；条目密码默认与仓库密码相同 |
+| 加解密 | AES-GCM；保留 local:v1: 格式 |
+| 签名验签 | RSA SHA-256 PKCS1/PSS；公钥和元数据读取 |
+| 密钥版本 | alias 对应名称，仅版本 1；不支持隐式创建、自动轮换或私钥导出 |
+| 字符串凭据 | `KmsSecretManager` 按名称创建、更新及读取，目录中仅保存当前密文 |
+
+#### 文件配置
+
+```yaml
+loadup:
+  kms:
+    enabled: true
+    binder: local
+    local:
+      key-store-location: file:/etc/loadup/keys/authserver.p12
+      key-store-type: PKCS12
+      key-store-password-env: KMS_KEYSTORE_PASSWORD
+      # key-password-env: KMS_KEY_PASSWORD
+```
+
+密码值由受控 Secret/环境提供，不放入普通 YAML；key-password-env 未指定时使用仓库密码。
+缺少位置、密码或文件，文件损坏或密码错误时启动失败，不创建文件、不生成密钥，也不回写 KeyStore。
+应用提供 LocalKmsKeyStore Bean 时不读取上述文件或密码，保留代码装配入口。
+密钥的生成、导入和持久化由集成方负责；RSA 私钥条目需证书链，AES 使用 SecretKeyEntry。
+
+AuthServer 可通过 kms-api 复用签名和公钥读取，详见 [AuthServer 接入与轮换](../oauth-server/)。
+详细原生 KeyStore 示例及密文边界见 [KMS 接入](#local-binder)。
+
+#### 字符串凭据
+
+在已有 local 配置上启用以下选项，并在 KeyStore 导入对应的专用 AES 条目。
+
+```yaml
+loadup:
+  kms:
+    secrets-enabled: true
+    secret-key-alias: credentials
+    local:
+      secret-directory: /var/lib/loadup/kms-secrets
+```
+
+为目录提供持久存储和应用写权限。文件系统需支持文件锁与原子替换。应用重启时使用同一目录和原 AES 密钥，更新值时替换对应密文。
+
+#### 保留历史验签公钥
+
+更换同名 RSA 签名密钥前，将旧证书以 `<alias>.history.<label>` 作为受信证书条目导入新 KeyStore，例如 `payments.history.2026-11`。保留 `payments` 作为当前私钥条目。用新 KeyStore 重启后，binder 按公钥指纹查询和验证新旧签名。证书条目可在旧签名失效后移除。
+
+### loadup-components-kms-binder-openbao
+
+坐标：io.github.loadup-cloud:loadup-components-kms-binder-openbao，版本由 LoadUp BOM 管理。
+
+通过既有 HTTP 组件访问独立 OpenBao Transit，传递引入 kms-api。显式选择 loadup.kms.binder=openbao 并启用 KMS。
+endpoint、SSL Bundle、凭证 Provider、输入上限及可选管理身份见 [KMS OpenBao 接入](#openbao-接入)。
+组件不部署、初始化或解封 OpenBao。管理身份与业务运行身份分开，管理 Bean 仅在显式启用时创建。
+
+历史公钥来自 Transit 保存的版本，由 `min_decryption_version` 控制可验签的最小版本。版本 0 使用当前密钥签发，binder 按公钥指纹调 Transit 验证允许的历史版本。
+
+### loadup-components-kms-keystore
+
+`loadup-components-kms-keystore` 提供基于已加载 Java KeyStore 的 `KmsTemplate` 实现。Local 和 Database binder 均通过
+Maven 传递引入该模块。
+
+#### 能力矩阵
+
+| 能力       | 契约                                                    |
+|------------|---------------------------------------------------------|
+| 签名与验签 | RSA SHA-256 PKCS#1 v1.5 和 RSA-PSS                      |
+| 加解密     | AES-GCM，密文使用 `local:v1:` 格式                      |
+| 密钥查询   | KeyStore alias 对应密钥名，支持版本 1、公钥和元数据查询 |
+| 密钥加载   | 调用方提供已加载的 KeyStore 和条目密码                  |
+
+接入配置见 [Local binder](#loadup-components-kms-binder-local)
+或 [Database binder](#loadup-components-kms-binder-database)。
 
 ---
 
@@ -217,9 +474,9 @@ mvn clean -pl loadup-components/security/loadup-components-kms -am test \
 
 ### 目标与边界
 
-业务侧通过 `KmsTemplate` 引用密钥。local binder 从应用 Bean 或资源加载 KeyStore，database binder 从 PostgreSQL 加载受密码保护的 PKCS#12 文件，两者分别加载和装配，共用独立的 [KeyStore 模块](../kms-keystore/#architecture) 执行 JCA 密码操作。文件生命周期见 [Database binder 架构](../kms-binder-database/#architecture)。
+业务侧通过 `KmsTemplate` 引用密钥。local binder 从应用 Bean 或资源加载 KeyStore，database binder 从 PostgreSQL 加载受密码保护的 PKCS#12 文件，两者分别加载和装配，共用独立的 [KeyStore 模块](#loadup-components-kms-keystore-实现) 执行 JCA 密码操作。文件生命周期见 [Database binder 架构](#loadup-components-kms-binder-database-实现)。
 
-Aliyun binder 通过阿里云 KMS OpenAPI 执行密码操作，按业务 alias 使用当前密钥，历史操作支持可信保存的云端密钥版本引用。见 [Aliyun binder 架构](../kms-binder-aliyun/#architecture)。
+Aliyun binder 通过阿里云 KMS OpenAPI 执行密码操作，按业务 alias 使用当前密钥，历史操作支持可信保存的云端密钥版本引用。见 [Aliyun binder 架构](#loadup-components-kms-binder-aliyun-实现)。
 
 ### OpenBao Transit 后端
 
@@ -309,3 +566,66 @@ ACL、TLS、持久化或解封流程。真实服务的轮换、历史数据、BY
 
 协议参考：[OpenBao Transit API](https://openbao.org/docs/api/secret/transit/)
 ；真实服务验收还需覆盖轮换、历史数据、BYOK、公钥导入、封印/重启、ACL、续租和故障恢复。
+
+### 工件边界与实现
+
+#### loadup-components-kms-api 实现
+
+API 与实现按 Maven 模块分开，业务只依赖 API；binder 负责算法、密钥存储/网络和自动装配。
+KmsKeyManager 是独立管理契约，不表示所有 binder 都提供管理 Bean；本地 binder 当前仅提供运行操作。
+
+统一契约与边界见 [KMS 架构](./#architecture)。本文按当前源码整理，不代表构建或运行验收。
+
+#### loadup-components-kms-binder-aliyun 实现
+
+`AliyunKmsAutoConfiguration` 通过 `loadup.kms.enabled` 和 `loadup.kms.binder=aliyun` 装配 `AliyunKmsTemplate`。应用提供自己的
+`KmsTemplate` 时，默认装配退让。默认 SDK 客户端通过 KMS Java SDK V2.0 的 `Config.setCredential` 接收显式配置的凭据客户端。ECS/ECI
+实例角色由凭据客户端获取并刷新临时凭据，AK/SK 在创建 SDK 客户端时从部署环境读取。消费者依赖 KMS API。
+
+业务 alias 直接进入 `DescribeKey`、`ListKeyVersions` 和密码操作的 `KeyId` 字段。RSA 的版本来自云端查询，版本结果存在歧义或请求期间
+alias 改绑时，binder 拒绝不一致的响应。AES 的实际版本取自 `Encrypt` 响应，允许同一 CMK 在请求期间轮换。
+
+签名与密文携带实际 CMK 和版本标识。验签按调用方指定的可信 alias 查找具有对应标签的已启用密钥，并校验指纹和真实密钥版本。公钥列举使用同一标签范围。解密将密文与相同的加密上下文传给
+KMS，检查响应密钥身份后返回明文。请求使用 HTTPS、配置化超时和关闭自动重试的 SDK 调用。
+
+协议参见阿里云 [AsymmetricSign](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-asymmetricsign)、[Encrypt](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-encrypt)
+和 [Decrypt](https://www.alibabacloud.com/help/en/kms/key-management-service/developer-reference/api-kms-2016-01-20-decrypt)。
+
+#### loadup-components-kms-binder-database 实现
+
+PostgreSQL 的 `kms_key_file` 表保存受密码保护的 PKCS#12 原始文件、文件 ID、审计时间和停用时间。文件 ID 由部署方分配。主键与单条插入语句保证并发导入同一 ID 时只有一次成功；停用保留记录和 ID。部署通过数据源选择固定 schema。
+
+`DatabaseKmsAutoConfiguration` 在启用 KMS 并选择 database 时加载。已有业务 `KmsTemplate` Bean 时跳过文件和密码读取。默认只创建业务模板。启用管理开关后可注入 `DatabaseKmsKeyFiles`，首次部署也可用独立管理数据源构造该对象。
+
+启动时按 ID 查询有效文件，在内存中用部署提供的密码打开 KeyStore 并校验密钥条目，再交给 [共享 KeyStore 模块](#loadup-components-kms-keystore-实现) 执行密码操作。文件不写入磁盘，数据库不保存密码。读取或导入产生的临时文件字节数组在使用后清零。数据库和 JCA 失败使用 KMS 错误分类，异常不带 SQL 参数或文件内容。
+
+每个应用实例持有启动时的快照。后续密码操作不查询数据库。文件切换和停用的生效时机、历史别名保留要求见 [接入说明](./#loadup-components-kms-binder-database)。
+
+#### loadup-components-kms-binder-local 实现
+
+LocalKmsAutoConfiguration 在显式启用 KMS 后装配，已有 KmsTemplate 时整套退让；各本地 Bean 仅在选择 local 时创建。
+LocalKmsProperties 绑定 loadup.kms.local，默认 PKCS12，通过 ResourceLoader 只读加载既有 KeyStore。
+密码从指定的 Spring Environment 属性名获取；临时 char[] 在加载结束时清空，LocalKmsKeyStore 保留自身的防御性副本。
+应用自定义 LocalKmsKeyStore 时跳过文件与密码读取。无配置或加载失败时终止装配，不生成临时替代密钥。
+
+LocalKmsTemplate 在 Local binder 中装配，密码操作由 [共享 KeyStore 模块](#loadup-components-kms-keystore-实现) 实现。
+不提供轮换或管理 Bean。local:v1: 密文保留原后端格式；不导出私钥。
+AuthServer 仅通过 kms-api 使用本组件，由集成应用选择 local binder；SAS 不依赖 local 的实现类。
+
+统一契约与边界见 [KMS 架构](./#architecture)。待验收：KeyStore 装载、密钥版本选择、重放及轮换。
+
+#### loadup-components-kms-binder-openbao 实现
+
+OpenBaoKmsTemplate 将标准 API 转为 Transit 请求，私钥和对称密钥留在远端后端；组件不提供密钥导出。
+独立连接池共享 LoadUp HTTP 的地址策略、TLS、大小限制和观测；无自动重试/重定向。凭证按请求读取。
+OpenBao 密文与 local 密文不可交换；切换后端前明确历史密文和签名的保留方案。
+
+统一契约与边界见 [KMS 架构](./#architecture)。本文按当前源码整理，不代表构建或运行验收。
+
+#### loadup-components-kms-keystore 实现
+
+`KeyStoreKmsTemplate` 使用 JCA 完成密钥条目查找、RSA 签名验签、AES-GCM 加解密及元数据查询。依赖方向为 Local 或 Database
+binder → KeyStore 模块 → KMS API。
+
+两个 binder 分别装配自己的 `KmsTemplate`。Local 从 Spring Resource 或应用提供的 KeyStore Bean 取得密钥，Database 从
+PostgreSQL 读取并校验 PKCS#12。共享实现接收已打开的 KeyStore，并持有条目密码的防御性副本。各 binder 管理自己的配置、凭证来源和加载生命周期。

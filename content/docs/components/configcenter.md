@@ -63,7 +63,55 @@ public class FeatureFlags {
 
 ## 迁移原 Local binder
 
-将依赖换为 `loadup-components-configcenter-binder-xxl-conf`，设置 `binder-type: xxl-conf`，按应用和环境在 XXL-Conf 管理台录入配置键及初始值。原 Local binder 的进程内写入需要改由管理台完成，或使用支持程序化发布的 Nacos 或 Apollo。可用模块包括 [XXL-Conf](../configcenter-binder-xxl-conf/)、[Nacos](../configcenter-binder-nacos/) 和 [Apollo](../configcenter-binder-apollo/)。
+将依赖换为 `loadup-components-configcenter-binder-xxl-conf`，设置 `binder-type: xxl-conf`，按应用和环境在 XXL-Conf 管理台录入配置键及初始值。原 Local binder 的进程内写入需要改由管理台完成，或使用支持程序化发布的 Nacos 或 Apollo。可用模块包括 [XXL-Conf](#loadup-components-configcenter-binder-xxl-conf)、[Nacos](#loadup-components-configcenter-binder-nacos) 和 [Apollo](#loadup-components-configcenter-binder-apollo)。
+
+## 按工件接入
+
+[api](#loadup-components-configcenter-api) · [binder-apollo](#loadup-components-configcenter-binder-apollo) · [binder-nacos](#loadup-components-configcenter-binder-nacos) · [binder-xxl-conf](#loadup-components-configcenter-binder-xxl-conf)
+
+### loadup-components-configcenter-api
+
+业务库依赖 `loadup-components-configcenter-api`，通过 `ConfigCenterTemplate` 操作配置或用 `@DynamicConfig` 绑定字段和回调。应用通过 binder 依赖和 `loadup.configcenter.binder-type` 选择 `xxl-conf`、`nacos` 或 `apollo`。
+
+使用方式、回调约定和能力矩阵见 [ConfigCenter](./)。
+
+### loadup-components-configcenter-binder-apollo
+
+使用 `loadup-components-configcenter-binder-apollo` 和 `loadup.configcenter.binder-type: apollo`。在 `loadup.configcenter.binder.apollo` 配置 `meta`、`app-id`、`env`、`cluster` 和 `namespace`。默认环境、集群和 namespace 分别为 `DEV`、`default` 和 `application`。
+
+| 能力 | 支持 |
+|---|---|
+| 查值、列出键 | Apollo SDK 已发布的 namespace |
+| 注解或程序化监听 | Apollo SDK namespace 监听 |
+| 写入和删除 | 可选。配置 `portal-url`、`portal-token` 和 `portal-operator` 后启用，token 需要目标 namespace 的编辑和发布权限 |
+
+Portal 发布以 namespace 为单位，发布时会一并提交该 namespace 下的其他待发布变更。建议为程序化发布配置专用 namespace。编辑成功后发布仍可能失败，此时方法返回 `false`，编辑内容可能保留在 Portal 草稿中。
+
+### loadup-components-configcenter-binder-nacos
+
+使用 `loadup-components-configcenter-binder-nacos` 和 `loadup.configcenter.binder-type: nacos`。在 `loadup.configcenter.binder.nacos` 配置 `server-addr`、`namespace`、`data-id`、`group`、`file-extension`、毫秒级 `timeout` 和可选的 `username`、`password`。文档格式支持 `properties`、`yaml` 和 `yml`。
+
+| 能力 | 支持 |
+|---|---|
+| 查值、列出键 | SDK 文档快照 |
+| 注解或程序化监听 | SDK 文档监听，按键对比变更 |
+| 写入和删除 | 读取最新完整文档后携带 MD5 原子比较并发布，冲突时返回 `false` |
+
+变更通过 SDK 推送后进入本地快照。每次写入会重新渲染整个配置文档，适合将配置单独放在应用专用的 `data-id`。
+
+### loadup-components-configcenter-binder-xxl-conf
+
+使用 `loadup-components-configcenter-binder-xxl-conf` 和 `loadup.configcenter.binder-type: xxl-conf`。在
+`loadup.configcenter.binder.xxl-conf` 配置 `address`（含部署的 context path）、`access-token`、`app-name` 和 `env`。
+
+| 能力             | 支持                                                                      |
+|------------------|---------------------------------------------------------------------------|
+| 查值、列出键     | `queryData`、`queryKey`                                                   |
+| 注解或程序化监听 | `monitor` 长轮询收到信号后批量重查订阅键                                  |
+| 程序化写入和删除 | 返回 `false`。XXL-Conf 2.2.1 通过管理台写入和删除，修改仍会触发客户端监听 |
+
+协议以 [XXL-Conf 2.2.1 的 OpenAPI 路由](https://github.com/xuxueli/xxl-conf/blob/2.2.1/xxl-conf-admin/src/main/java/com/xxl/conf/admin/business/openapi/OpenApiController.java)
+为准。
 
 ---
 
@@ -93,3 +141,29 @@ sequenceDiagram
 ```
 
 XXL-Conf 用官方 OpenAPI 做查键、查值和长轮询。收到变更信号后批量重查当前订阅键，等待超时和重连期间也会重新对比。Nacos 将一个 `dataId + group` 文档转换为键值快照，用 SDK 订阅刷新。Apollo 用 SDK 订阅已发布配置，可选的 Portal OpenAPI 负责编辑和发布。
+
+### 工件边界与实现
+
+#### loadup-components-configcenter-api 实现
+
+`ConfigCenterAutoConfiguration` 在存在唯一 `ConfigCenterProvider` 时装配默认 `ConfigCenterTemplate` 和注解处理器。自定义 Template 可覆盖默认实现，注解处理器仍通过活跃 Provider 注册订阅。
+
+`ConfigCenterProvider.subscribe` 返回单个订阅的解除操作。注解处理器在 bean 销毁时解除对应订阅，Template 只管理通过自身登记的订阅。缺失配置和配置删除统一表示为 `null`，Template 和注解处理器分别应用调用方提供的默认值。查询失败由 Provider 报错，程序化发布以布尔值报告结果。
+
+#### loadup-components-configcenter-binder-apollo 实现
+
+`ApolloConfigCenterAutoConfiguration` 在 `binder-type=apollo` 时创建 Provider。Apollo SDK 提供已发布的配置查询和监听，销毁 Provider 时移除 SDK 回调。启用 Portal 凭证后，`setConfig` 和 `removeConfig` 通过 Apollo OpenAPI SDK 编辑配置，并提交 namespace 发布。应用通过 Apollo SDK 的发布通知取得变更。
+
+#### loadup-components-configcenter-binder-nacos 实现
+
+`NacosConfigCenterAutoConfiguration` 在 `binder-type=nacos` 时创建 Provider。Provider 用 SDK 获取初始文档并注册一个监听器，将文档变更分发给对应键的订阅者。Bean 销毁时解除 SDK 监听并停止客户端。
+
+写入和删除按整个配置文档进行。Provider 读取最新内容与 MD5，根据键修改文档，并调用 SDK 的 CAS 发布。写操作的返回值反映提交结果，读取快照和回调随 SDK 通知更新。
+
+#### loadup-components-configcenter-binder-xxl-conf 实现
+
+`XxlConfConfigCenterAutoConfiguration` 在 `binder-type=xxl-conf` 时创建 Provider。Provider 使用应用和环境限定 OpenAPI
+请求范围，用访问令牌认证。
+
+单个后台任务轮询当前应用的变更。响应、超时或失败后，任务向 OpenAPI 批量读取正在订阅的键并逐键对比。查询失败会保留上一次的监听值，已删除的键按
+`null` 分发。Bean 销毁时停止任务并关闭 HTTP 客户端。

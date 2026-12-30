@@ -8,9 +8,9 @@ title: "LoadUp Components Extension"
 
 | Maven 工件 | 使用方 |
 |---|---|
-| [loadup-components-extension-api](../extension-api/) | 定义扩展点、实现扩展或注入 `ExtensionExecutor` 的业务模块 |
-| [loadup-components-extension-core](../extension-core/) | 使用 Java 显式注册扩展的宿主 |
-| [loadup-components-extension-spring-boot](../extension-spring-boot/) | 需要 Bean 自动发现和场景上下文的 Spring Boot 宿主 |
+| [loadup-components-extension-api](#loadup-components-extension-api) | 定义扩展点、实现扩展或注入 `ExtensionExecutor` 的业务模块 |
+| [loadup-components-extension-core](#loadup-components-extension-core) | 使用 Java 显式注册扩展的宿主 |
+| [loadup-components-extension-spring-boot](#loadup-components-extension-spring-boot) | 需要 Bean 自动发现和场景上下文的 Spring Boot 宿主 |
 
 ## Spring Boot 接入
 
@@ -44,6 +44,26 @@ executor.execute(Greeting.class, BizScenario.valueOf("retail", "checkout", "web"
 
 [架构与路由规则](./#architecture)
 
+## 按工件接入
+
+### loadup-components-extension-api
+
+业务模块使用此工件定义扩展点和 Provider，或依赖 `ExtensionExecutor`。
+
+依赖坐标为 `io.github.loadup-cloud:loadup-components-extension-api`，版本由 Framework BOM 管理。
+
+### loadup-components-extension-core
+
+Java 宿主创建 `ExtensionRegistry`，通过 `replace` 注册 `ExtensionRegistration`，然后将 `DefaultExtensionExecutor` 注入调用方。
+
+依赖坐标为 `io.github.loadup-cloud:loadup-components-extension-core`，版本由 Framework BOM 管理。
+
+### loadup-components-extension-spring-boot
+
+Spring Boot 宿主引入本工件后，可注入 `ExtensionExecutor`。将带 `@Extension` 的实现或 `ExtensionProvider` 注册成 Bean。
+
+依赖坐标为 `io.github.loadup-cloud:loadup-components-extension-spring-boot`，版本由 Framework BOM 管理。
+
 ---
 
 <a id="architecture"></a>
@@ -76,3 +96,17 @@ Spring 适配器从目标类读取 `@Extension` 和扩展接口，把容器交�
 ### 场景作用域
 
 Spring 拦截器优先使用方法注解中显式指定的业务身份，否则从参数中的 `BizIdentity` 解析。解析成功时在当前调用内绑定场景，并在退出时恢复上一层绑定。Core 支持传递场景值直接调用，也支持从当前调用读取场景。
+
+### 工件边界与实现
+
+#### loadup-components-extension-api 实现
+
+公开契约及场景值位于 `api`，声明式注册与提供方 SPI 分别位于 `annotation` 和 `spi`。API 依赖共享错误码契约。
+
+#### loadup-components-extension-core 实现
+
+Core 负责构建按扩展点和业务编码组织的不可变索引，以及匹配、优先级和执行。宿主负责提供已构造且可调用的扩展实例。
+
+#### loadup-components-extension-spring-boot 实现
+
+自动配置创建 Core Registry 和执行器，根上下文刷新时一次注册代理 Bean，方法切面管理场景的绑定和恢复。

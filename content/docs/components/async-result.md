@@ -146,6 +146,20 @@ loadup.async_result.read_failures；不把订单号、租户或 correlationId �
 request/reply 和真实 PostgreSQL Task 提交顺序。测试编写不代表已执行；运行时应记录所执行的测试、环境及结果。内部设计见
 [ARCHITECTURE.md](./#architecture)。
 
+## 按工件接入
+
+### loadup-components-async-result-api
+
+业务仅依赖本模块，通过 AsyncResultTemplate 使用同步/异步等待；AsyncResultProvider 是单后端 SPI。
+
+### loadup-components-async-result-binder-local
+
+Caffeine 保留结果，支持同进程异步回调；进程退出不保留结果。
+
+### loadup-components-async-result-binder-redis
+
+复用 RedissonClient，以单键 Lua 写结果并通过实例通道提示等待方，轮询兜底通知丢失。
+
 ---
 
 <a id="architecture"></a>
@@ -207,3 +221,37 @@ HTTP 连接。
 
 通过公开 Template/SPI 验证提前回调、乱序/并发、容量恢复、超时后晚到、取消/中断、重复/冲突、类型及大小拒绝、事务入口保护、后端故障和上下文恢复。真实环境测试覆盖
 Redis 跨实例、过期、Kafka 双向消息和 PostgreSQL Task 提交后完成。部署前还需按目标环境执行负载与 K8s 故障演练。
+
+### 工件边界与实现
+
+#### loadup-components-async-result-api 实现
+
+业务仅依赖本模块，通过 AsyncResultTemplate 使用同步/异步等待；AsyncResultProvider 是单后端 SPI。
+
+##### 依赖与运行路径
+
+[整体设计](./#architecture) 统一定义状态、事务、过期、跨实例回传与故障语义。本模块不定义额外业务状态或响应 envelope。
+
+业务调用 Template → 注册 Pending → Provider 注册 → AsyncDispatch → Provider 结果查询/通知 → 完成 Future。共享 Micrometer
+和应用 ObjectMapper 由构造器注入。
+
+#### loadup-components-async-result-binder-local 实现
+
+Caffeine 保留结果，支持同进程异步回调；进程退出不保留结果。
+
+##### 依赖与运行路径
+
+[整体设计](./#architecture) 统一定义状态、事务、过期、跨实例回传与故障语义。本模块不定义额外业务状态或响应 envelope。
+
+实现 AsyncResultProvider，Caffeine 管理 TTL，Semaphore 控制保留条数；每条记录使用短临界区决定首个终态，不通过分布式锁协调。
+
+#### loadup-components-async-result-binder-redis 实现
+
+复用 RedissonClient，以单键 Lua 写结果并通过实例通道提示等待方，轮询兜底通知丢失。
+
+##### 依赖与运行路径
+
+[整体设计](./#architecture) 统一定义状态、事务、过期、跨实例回传与故障语义。本模块不定义额外业务状态或响应 envelope。
+
+实现 AsyncResultProvider，复用 RedissonClient；StringCodec 和固定 JSON 协议避免 Java 原生反序列化，Lua 保证同键状态比较及写入。Redis
+Cluster 无跨键脚本。

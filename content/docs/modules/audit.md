@@ -38,9 +38,9 @@ LoadUp Database 时为 `spring.flyway.baseline-on-migrate`）。
 
 | 子模块                                            | 用途                                                                      |
 |---------------------------------------------------|---------------------------------------------------------------------------|
-| [`client`](../audit-client/) | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                            |
-| [`core`](../audit-core/)     | 领域模型、用例服务、DTO 映射、JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
-| [`web`](../audit-web/)       | 可选 Spring MVC 适配；自动引入 core                                       |
+| `client` | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                            |
+| `core`     | 领域模型、用例服务、DTO 映射、JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
+| [`web`](#web-适配)       | 可选 Spring MVC 适配；自动引入 core                                       |
 
 `AuditService` 现在位于 `io.github.loadup.modules.audit.app.service`；公开结果位于
 `io.github.loadup.modules.audit.client.dto`。领域 Gateway 不引用客户端 DTO，也不引用数据库或 Spring API。HTTP
@@ -83,6 +83,42 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 正式迁移位于 `db/migration/modules/{vendor}/audit/`。消费应用在
 `spring.flyway.locations` 中显式加入 `classpath:db/migration/modules/{vendor}/audit`，与应用自己的迁移共同自动执行。
 不要用共享根 `classpath:db/migration` 表达应用隔离；它也会扫描依赖 JAR。
+
+## 工件与源码入口
+
+| 工件（io.github.loadup-cloud） | 主要入口 |
+| --- | --- |
+| [loadup-modules-audit-client](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-client/pom.xml) | [AuditFacade](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-client/src/main/java/io/github/loadup/modules/audit/client/facade/AuditFacade.java) |
+| [loadup-modules-audit-core](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-core/pom.xml) | [AuditAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-core/src/main/java/io/github/loadup/modules/audit/app/autoconfigure/AuditAutoConfiguration.java)、[AuditPersistenceAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-core/src/main/java/io/github/loadup/modules/audit/infrastructure/autoconfigure/AuditPersistenceAutoConfiguration.java) |
+| [loadup-modules-audit-web](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-web/pom.xml) | [AuditController](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-audit/loadup-modules-audit-web/src/main/java/io/github/loadup/modules/audit/web/AuditController.java) |
+
+## Web 适配
+
+引入该模块会自动带入审计核心、WebMVC 响应约定和方法授权组件。配置需要采集的路径；默认路径列表为空，不自动记录业务请求：
+
+```yaml
+loadup:
+  modules:
+    audit:
+      web:
+        include-paths:
+          - /api/upms/*/create
+          - /api/upms/*/update
+          - /api/auth/login
+```
+
+默认只采集配置路径上的 POST、PUT、PATCH、DELETE；可用 `loadup.modules.audit.web.include-methods`
+调整。采集结果包括操作者、当前租户、路由模板、成功/失败和 MDC `traceId`；不读取请求体、查询字符串、密码或令牌。HTTP 错误和通用
+`FailureResponse` 被记为失败。登录前的操作者可能为空；MVC 之前被安全过滤器拒绝的请求不在采集范围。写入失败仅记录服务器日志，不回滚业务操作。
+
+管理员使用 `POST /api/audit/events/query` 查询，要求 `ROLE_SUPER_ADMIN`，支持 `actorId`、`action`、`outcome`、`from`、`to`、
+`page`、`size`。查询自动使用当前 `TenantUtil` 租户 ID，不接受客户端指定租户。仅需程序化调用时，宿主只引入 core，省略 web 工件。
+
+`actorId` 取自 `Authentication.getName()`。框架的 `LoadUpUser` 返回 `userId`（JWT 的 `sub`
+），不会保存角色、权限或用户对象的字符串表示。接入自定义认证时，应让 principal 实现 `Principal` 或 Spring Security
+的身份接口，并返回稳定的操作者标识；匿名请求的操作者为空。
+
+实现边界见 [ARCHITECTURE.md](./#architecture)。
 
 ---
 
@@ -177,3 +213,26 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 `SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
 `DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
 和载荷字段保持原有契约。
+
+### Web 适配
+
+##### 采集路径
+
+`AuditWebAutoConfiguration` 在审计核心服务存在时注册 `AuditCaptureInterceptor`、`AuditResponseAdvice` 和
+`AuditController`。拦截器仅注册到 `loadup.modules.audit.web.include-paths`，列表为空时不采集请求；处理完成后再按
+`include-methods` 过滤 HTTP 方法。业务服务与 Controller 无需依赖审计模块。
+
+```text
+配置的 MVC 路由 → 业务处理 → 响应标记 → afterCompletion → AuditService
+管理员查询 → AuditController → AuditService → 租户范围内的分页事件
+```
+
+`AuditResponseAdvice` 标记采用 HTTP 200 的 `FailureResponse`；`afterCompletion` 综合异常、HTTP 状态和标记判定结果。操作者来自
+Spring Security，租户来自 `TenantUtil`，traceId 来自 MDC；记录路由模板以避免把动态 URL 参数写入审计表。不读取请求体或查询字符串。
+
+##### 安全与边界
+
+查询接口使用 `@PreAuthorize("hasAuthority('ROLE_SUPER_ADMIN')")`，仍须由接入方的 Resource Server 保护 `/api/**`。审计写入发生在
+MVC 处理后，失败不会更改业务结果。SecurityFilterChain 在请求进入 MVC 前拒绝时不触发拦截器；首版不覆盖该类事件，也不承诺与业务事务原子提交。
+
+配置示例见 [README.md](./#web-适配)。

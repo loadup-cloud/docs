@@ -34,11 +34,10 @@ operationId 查询，限定原调用 service_id；令牌轮换不改变 service_
 资源服务器验证 JWT 签名、issuer、audience、有效期及 token_use=access。adapter 还要求签名
 claim：principal_type=SERVICE、service_id，以及 sub=service_id；service 标识最长64字符且不得首尾空白。部署标识与 schema 由本地固定配置决定，不要求 JWT tenant_id。权限取自框架认证结果。请求体与请求头不能指定可信调用身份；本地事务不再绑定租户上下文。
 
-ProductCenter 获得策略激活权限，Payment 获得付款额度操作权限，Acquire 获得退款恢复权限。这些内部服务接口不直接向商户开放。payment
+MerchantCenter 获得策略激活权限，Payment 获得付款额度操作权限，Acquire 获得退款恢复权限。这些内部服务接口不直接向商户开放。payment
 必须从首次受理事实提供 operationId/paymentId、initiatedAt、金额及原准入 policyId/version/hash，不能接受商户或浏览器任填日期来选择额度窗口。
 
-productcenter 已补初始规则的可靠发布/回执落库源码，见[product说明](../productcenter/)
-。只有 productcenter 接收并校验本接口的真实ACK后才写本地ACTIVE；本服务不直接写 productcenter 数据库。两端尚未运行集成验收，不能据此宣称新单链路已贯通。
+[MerchantCenter](../merchantcenter/) 负责发布初始策略并校验激活回执。LimitCenter 只更新自己的库。跨服务激活仍需集成验收。
 
 ## 构建与运行
 
@@ -79,16 +78,48 @@ LIMIT_PERMIT_UNAVAILABLE。不要复用JWT/商户通知密钥。
 
 本地 `local` profile 的许可签名使用 `application-local.yml` 中的开发密钥。通过 `LIMITCENTER_PERMIT_SECRET` 提供至少 32 个 UTF-8 字节的环境专用密钥。
 
-## 子模块入口
+## 按工件接入
 
-| 工件职责 | 接入 | 设计 |
-| --- | --- | --- |
-| 客户端契约 | [README](../limitcenter-client/) | [ARCHITECTURE](../limitcenter-client/#architecture) |
-| 启动装配 | [README](../limitcenter-bootstrap/) | [ARCHITECTURE](../limitcenter-bootstrap/#architecture) |
-| Web 适配 | [README](../limitcenter-adapter/) | [ARCHITECTURE](../limitcenter-adapter/#architecture) |
-| 应用编排 | [README](../limitcenter-app/) | [ARCHITECTURE](../limitcenter-app/#architecture) |
-| 领域模型 | [README](../limitcenter-domain/) | [ARCHITECTURE](../limitcenter-domain/#architecture) |
-| 基础设施 | [README](../limitcenter-infrastructure/) | [ARCHITECTURE](../limitcenter-infrastructure/#architecture) |
+[adapter](#loadup-pay-limitcenter-adapter) · [app](#loadup-pay-limitcenter-app) · [bootstrap](#loadup-pay-limitcenter-bootstrap) · [client](#loadup-pay-limitcenter-client) · [domain](#loadup-pay-limitcenter-domain) · [infrastructure](#loadup-pay-limitcenter-infrastructure)
+
+### loadup-pay-limitcenter-adapter
+
+[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 是典型入口，路由包含 `/api/internal/v1/limitcenter/operations`。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。
+
+### loadup-pay-limitcenter-app
+
+查阅 [`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 对应的业务接口。
+
+### loadup-pay-limitcenter-bootstrap
+
+以 `local` profile 运行 [`LimitCenterApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/java/io/github/loadup/limitcenter/LimitCenterApplication.java)，本地端口为 `8084`。本地参数见 [application-local.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/resources/application-local.yml)。部署时按 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/resources/application.yml) 提供 `LIMITCENTER_JDBC_URL`、数据库用户名和密码、部署代码与固定 schema。配置本服务服务令牌、签发 HMAC 执行许可所需的 `loadup.modules.limitcenter.permit` 属性 及到 Payment 的证据查询身份。
+
+打包或部署时按 [服务接入说明](./) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
+
+### loadup-pay-limitcenter-client
+
+通过 [`LimitReservationFacade`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-client/src/main/java/io/github/loadup/limitcenter/client/facade/LimitReservationFacade.java)、[`LimitCenterHttpService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-client/src/main/java/io/github/loadup/limitcenter/client/http/LimitCenterHttpService.java) 查阅本地 Facade 或声明式 HTTP 契约。跨服务调用方在自己的基础设施中注册 HTTP 代理，为声明的目标提供基础地址和对应认证。服务路径与权限见 [服务接入说明](./)。
+
+### loadup-pay-limitcenter-domain
+
+先从 [`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 确认业务约束，再在应用层编排操作。在基础设施层实现需要的 Gateway，使用项目已有的持久化和远端适配。
+
+### loadup-pay-limitcenter-infrastructure
+
+由启动模块组装 [`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 等适配器。按 [服务配置](./) 启用该应用的 Flyway 目录，设置固定 schema，并为外部调用配置地址和身份。
+
+#### 测试边界
+
+`LimitRefundPersistenceIT` 使用独立 PostgreSQL 19 Testcontainers、真实 Flyway 与 `JdbcTransactionManager`，通过真实
+`LimitRefundService`、`LimitTransactions`、JDBC Gateway 及 MapStruct 转换器验证退款额度恢复。数据库预置 gate、已确认
+reservation、原窗口 amount/count bucket、reservation item 与 CONFIRM 收据；策略和调用身份使用固定测试桩。测试覆盖累计
+退款差额恢复、次数仅在全额退款时恢复一次、迟到较低累计不回退、重复命令返回原 ACK、同退款 ID 变更证据冲突，以及回执落库后
+异常触发时桶、item 与回执的整体回滚和重试单次恢复。ACK 断言对齐 Acquire `RefundBusinessTaskConfiguration` 核对
+`operationId`、`paymentId`、`refundId`、`refundVersion`、`businessEventId`、`refundEvidenceId`、
+`cumulativePaymentRefundedMinor` 与 `verifiedPaymentRefundVersion`。第三个场景通过 `LimitRefundGateway` 装饰器仅在最初两次
+事务外查询无回执时用带超时 `CyclicBarrier(2)` 同步两个独立线程，事务内绝不等待，验证同一全额退款并发双投递返回相等的
+RESTORED ACK，收据业务键唯一，桶与 item 只变更一次并核对行版本。断言均按键读取真实数据库行，不模拟被测写入；测试直接调用
+`LimitRefundService`，不覆盖 HTTP 适配、令牌解析、网络重试及 Acquire 任务调度等非服务内边界。
 
 ---
 
@@ -220,3 +251,54 @@ ID 不二次记账；改参数或成功/未收款冲突拒绝。release 同事�
 不支持父商户共享桶、规则身份/历法迁移或跨 attempt 安全替换；显式 expire 不释放 EXECUTING。confirm 的 succeededAt 只保留来源元数据，归桶取原 initiatedAt。
 
 数据库行为由 PostgreSQL Testcontainers 集成测试验收：`LimitPersistenceIT` 覆盖激活幂等与历史版本重放、并发预占串行化和限额拒绝、桶/明细/门禁原子回滚、许可签名及轮换后旧键重放、确认与 Release-before-Reserve 围栏；`LimitRefundPersistenceIT` 覆盖退款高水位幂等和回执重放，`LimitExpiryClaimIT` 覆盖多副本过期领取租约；`PaymentEvidenceHttpClientTest` 经本地回环验证带 SERVICE 令牌和部署代码头的权威事实调用、DTO 编解码、事务内拒绝与依赖失败映射，`PaymentControllerFactsTest` 验证真实 Controller 路由、请求体绑定与成功响应信封序列化。部署环境已通过合成不存在付款经 release 路径验证 LimitCenter 到 payment 权威事实端点的真实 SERVICE 令牌调用与依赖失败映射；成功事实结算的完整部署联调仍未验收。
+
+### 工件边界与实现
+
+#### loadup-pay-limitcenter-adapter 实现
+
+[`LimitCenterController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/web/LimitCenterController.java)、[`LimitCenterSecurityConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-adapter/src/main/java/io/github/loadup/limitcenter/adapter/security/LimitCenterSecurityConfiguration.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。统一处理九个内部 POST，由资源端验证服务令牌，再按操作检查 scope 与可信主体。 业务状态与本地事务由应用服务维护。
+
+[本层接入](./#loadup-pay-limitcenter-adapter) · [服务整体设计](./#architecture)
+
+#### loadup-pay-limitcenter-app 实现
+
+[`LimitReservationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitReservationService.java)、[`LimitExecutionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-app/src/main/java/io/github/loadup/limitcenter/app/service/LimitExecutionService.java) 组合领域规则和 Gateway。分步处理预占、执行门禁和结算。初次预占冻结原请求特征，门禁与过期争用同一规则下的锁，结算按可信付款事实推进。 HTTP 报文与具体 JDBC 适配分别由外层模块处理。
+
+[本层接入](./#loadup-pay-limitcenter-app) · [服务整体设计](./#architecture)
+
+#### loadup-pay-limitcenter-bootstrap 实现
+
+可执行应用将领域与应用层、Web Controller、运行时持久化和框架组件组合成一个进程。[`LimitCenterApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/java/io/github/loadup/limitcenter/LimitCenterApplication.java) 是启动边界，数据库和服务配置从本模块 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-bootstrap/src/main/resources/application.yml) 注入。
+
+Flyway 从 `classpath:db/migration/pay/postgresql/limitcenter` 加载服务自己的迁移，与运行连接共用固定 schema。配置本服务服务令牌、签发 HMAC 执行许可所需的版本化密钥 及到 Payment 的证据查询身份。
+
+[本层接入](./#loadup-pay-limitcenter-bootstrap) · [服务整体设计](./#architecture)
+
+#### loadup-pay-limitcenter-client 实现
+
+client 持有 Facade、Command/Query/DTO、结果码与标准 `LimitCenterHttpService`，不包含 Dubbo/Protobuf 或 Wire mapper。
+九个 POST JSON 操作统一位于 `/api/internal/v1/limitcenter/operations/`：activate、reserve、detail、begin、verify、expire、confirm、release、restore-refund。
+
+Controller 调用现有 LimitPolicy/LimitReservation/LimitExecution/LimitSettlement/LimitRefund Facade；身份由 Resource Server 完整 JWT 验证，
+服务身份的 service_id、sub 和权限由 ActorProvider 与业务层校验，部署标识在本地配置。Controller 使用 `@InternalApi` 返回 `ServiceResult`，成功和业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403；Java Facade 返回 DTO 并抛 `CommonException`。消费方 infrastructure 通过 `ServiceInvoker` 和 `RemoteErrorMapper` 白名单解包，客户端不会把认证、系统、传输或解码失败当作已结算或限额拒绝。
+
+merchantcenter 使用 activate；Payment 使用 reserve/begin/verify/confirm/release。Acquire 使用 restoreRefund，携带退款落账后生成的 `RefundFinancialEvidence`。
+每次出站调用显式传递目标 audience 的 SERVICE 凭证，获取、缓存与续取由 ServiceAccessTokens 负责，不表示每次读取令牌文件。payment 证据目标按应用名约定 http://payment:8080；payment 调用本服务的目标为 http://limitcenter:8080。共享现有 HTTP 管理资源，写调用不自动重试。
+release 先于 reserve 的空 reservation、执行 epoch/permit、退款身份与来源版本、ACK 的 policy/version/hash 语义不变。
+
+limitcenter 应用的 payment 证据查证也已迁移 HTTP，出站 Dubbo 装配和 Nacos profile 已删除。
+运行与发布验收见 [HTTP 架构](../#architecture)。
+
+[客户端接入](./#loadup-pay-limitcenter-client)
+
+#### loadup-pay-limitcenter-domain 实现
+
+[`LimitReservation`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitReservation.java)、[`LimitBucket`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-domain/src/main/java/io/github/loadup/limitcenter/domain/model/LimitBucket.java) 维护核心领域状态。预占和桶按原时间窗口与规则身份计量。原规则维度维持稳定，同一次预占命中的所有桶一起成功或回滚。 数据库访问由 Gateway 端口隔离，HTTP 和 JDBC 实现位于外层。
+
+[本层接入](./#loadup-pay-limitcenter-domain) · [服务整体设计](./#architecture)
+
+#### loadup-pay-limitcenter-infrastructure 实现
+
+[`LimitCenterPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/config/LimitCenterPersistenceConfiguration.java)、[`PaymentEvidenceHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-limitcenter/loadup-pay-limitcenter-infrastructure/src/main/java/io/github/loadup/limitcenter/infrastructure/client/PaymentEvidenceHttpClient.java) 属于基础设施边界。通过本地持久化维护策略、额度桶、预占、执行门禁和回执。付款证据端口通过标准内部 HTTP 实现。 本地持久化遵循固定 schema 和 Spring 事务，网络交互遵循应用层定义的接口及失败语义。
+
+[本层接入](./#loadup-pay-limitcenter-infrastructure) · [服务整体设计](./#architecture)

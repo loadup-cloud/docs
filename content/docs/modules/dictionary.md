@@ -37,9 +37,9 @@ value 创建后不可更改。同一租户内类型编码唯一，同一类型�
 
 | 子模块                                                 | 用途                                                                      |
 |--------------------------------------------------------|---------------------------------------------------------------------------|
-| [`client`](../dictionary-client/) | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                            |
-| [`core`](../dictionary-core/)     | 领域模型、用例服务、DTO 映射、JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
-| [`web`](../dictionary-web/)       | 可选 Spring MVC 适配；自动引入 core                                       |
+| `client` | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                            |
+| `core`     | 领域模型、用例服务、DTO 映射、JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
+| [`web`](#web-适配)       | 可选 Spring MVC 适配；自动引入 core                                       |
 
 `DictionaryService` 现在位于 `io.github.loadup.modules.dictionary.app.service`；公开结果位于
 `io.github.loadup.modules.dictionary.client.dto`。领域 Gateway 不引用客户端 DTO，也不引用数据库或 Spring API。HTTP
@@ -79,6 +79,34 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 正式迁移位于 `db/migration/modules/{vendor}/dictionary/`。消费应用在
 `spring.flyway.locations` 中显式加入 `classpath:db/migration/modules/{vendor}/dictionary`，与应用自己的迁移共同自动执行。
 不要用共享根 `classpath:db/migration` 表达应用隔离；它也会扫描依赖 JAR。
+
+## 工件与源码入口
+
+| 工件（io.github.loadup-cloud） | 主要入口 |
+| --- | --- |
+| [loadup-modules-dictionary-client](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-client/pom.xml) | [DictionaryFacade](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-client/src/main/java/io/github/loadup/modules/dictionary/client/facade/DictionaryFacade.java) |
+| [loadup-modules-dictionary-core](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-core/pom.xml) | [DictionaryAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-core/src/main/java/io/github/loadup/modules/dictionary/app/autoconfigure/DictionaryAutoConfiguration.java)、[DictionaryPersistenceAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-core/src/main/java/io/github/loadup/modules/dictionary/infrastructure/autoconfigure/DictionaryPersistenceAutoConfiguration.java) |
+| [loadup-modules-dictionary-web](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-web/pom.xml) | [DictionaryController](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-dictionary/loadup-modules-dictionary-web/src/main/java/io/github/loadup/modules/dictionary/web/DictionaryController.java) |
+
+## Web 适配
+
+本模块自动引入字典核心、WebMVC 响应约定和方法授权组件。所有接口以 `/api/dictionaries` 开头，返回统一的 `result`、`data`
+报文；列表还包含 `pageInfo`。
+
+| 方法 | 路径                                 | 用途                                |
+|------|--------------------------------------|-------------------------------------|
+| POST | `/types/{create,update,delete,list}` | 创建、更新/启停、删除、分页查询类型 |
+| POST | `/items/{create,update,delete,list}` | 创建、更新/启停、删除、分页查询条目 |
+| POST | `/options`                           | 查询启用选项，仅返回 value 和 label |
+
+接口统一使用 JSON body。分页请求传 `{ "page": 1, "size": 20 }`；条目列表额外传 `typeCode`。更新请求传
+`{ "id": "...", "command": { ... } }`；创建条目传 `{ "typeCode": "...", "command": { ... } }`；删除传 `{ "id": "..." }`。
+
+管理接口要求 `ROLE_SUPER_ADMIN`；选项接口由接入方的 `/api/**` 资源服务器规则保护。请求中的租户 ID 由当前 `TenantUtil`
+上下文决定。仅需程序化调用时，宿主只引入 core，省略 web 工件。
+
+控制器带有 OpenAPI 注解；引入可选的 `loadup-components-springdoc` 后可在 `/scalar`
+浏览。设计见 [ARCHITECTURE.md](./#architecture)。
 
 ---
 
@@ -173,3 +201,18 @@ result/data。枚举码按稳定公开契约维护，不用字符串消息覆盖
 `SuccessResponse` 用于普通成功响应。空 `PageDTO` 使用空数组与 0/1/20 作为元数据默认值。原有业务分页包装、
 `DictionaryTypePageQuery`、`AccountLoginPageQuery` 或 `SuccessResponse.ofPage` 的 Java 调用方需切换到共享契约。HTTP URL
 和载荷字段保持原有契约。
+
+### Web 适配
+
+`DictionaryWebAutoConfiguration` 在字典服务存在时注册 `DictionaryController`。管理操作调用 `DictionaryService`，由
+`@PreAuthorize` 要求 `ROLE_SUPER_ADMIN`；业务选项接口只暴露启用条目的 `value` 和 `label`，实际身份校验仍由 Resource Server
+的 `/api/**` 规则负责。
+
+```text
+HTTP /api/dictionaries/** → DictionaryController → DictionaryService → Repository
+```
+
+Web 层只负责接收 Command/Query、从 `TenantUtil` 读取租户、将公共 PageDTO 包装为 `PageResponse`
+。编码规范、唯一性、启停规则和事务均属于核心服务。应用可只引入核心模块，不暴露 HTTP 接口。
+
+接入示例见 [README.md](./#web-适配)。

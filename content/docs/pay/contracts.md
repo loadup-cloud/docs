@@ -14,9 +14,9 @@ title: "Pay 跨服务契约"
 | 各服务 `client.enums` | 需要对外暴露的状态和参数枚举；domain 可使用这些纯类型 |
 | 消费方 `client.dto.<provider>` | 消费方公开接口自身需要的表示，不向上游暴露远端 Java 类型 |
 | 消费方 `app.model.<provider>` | 应用端口、持久化快照、业务编排所需的本地模型 |
-| [loadup-pay-contracts-commercial](../contracts-commercial/) | 商业合约引用、准入结果、冻结条款和额度策略 |
-| [loadup-pay-contracts-payment](../contracts-payment/) | 支付选择、付款交互及结果、限额结果和 CNY 金额约束 |
-| [loadup-pay-contracts-events](../contracts-events/) | 按发布方组织的集成事件和事件生命周期枚举 |
+| [loadup-pay-contracts-commercial](#loadup-pay-contracts-commercial) | 商业合约引用、准入结果、冻结条款和额度策略 |
+| [loadup-pay-contracts-payment](#loadup-pay-contracts-payment) | 支付选择、付款交互及结果、限额结果和 CNY 金额约束 |
+| [loadup-pay-contracts-events](#loadup-pay-contracts-events) | 按发布方组织的集成事件和事件生命周期枚举 |
 
 `loadup-pay-contracts-events` 在 `io.github.loadup.contracts.event.acquire` 和
 `io.github.loadup.contracts.event.payment` 维护按发布方分组的事件、状态、财务证据及投递类型。
@@ -33,7 +33,85 @@ Converter 保留金额、时间、状态和摘要字段，不承担交易决策�
 
 事件契约区分目标无关业务事实与目标投递路由；原已冻结载荷保持读取与摘要语义，不把事件声明当认证或足够的资金证据。
 
-付款消费端可以使用符合要求的完整付款证据。退款恢复仍可按业务要求读取最新累计结果。 [付款与退款事实](../contracts-events/#architecture)
+付款消费端可以使用符合要求的完整付款证据。退款恢复仍可按业务要求读取最新累计结果。 [付款与退款事实](./#loadup-pay-contracts-events-实现)
+
+## 按工件接入
+
+### loadup-pay-contracts-commercial
+
+提供产品、收单、付款和限额流程共用的商业合约引用、下单准入结果、冻结条款和额度策略。版本由
+[Pay BOM](../bom/) 管理，作为普通 JAR 使用，无需额外配置或独立启动。
+
+```xml
+<dependency>
+    <groupId>io.github.loadup-cloud</groupId>
+    <artifactId>loadup-pay-contracts-commercial</artifactId>
+</dependency>
+```
+
+| 能力 | 使用入口 |
+| --- | --- |
+| 商业合约引用 | [`ContractReference`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-commercial/src/main/java/io/github/loadup/contracts/commercial/ContractReference.java) 关联合约 ID、修订、代数及两类摘要。 |
+| 下单准入及冻结条款 | `OrderAdmissionDTO` 和 `AcquiringTermsDTO` 携带准入结果及条款快照。 |
+| 额度策略 | `LimitPolicyActivateCommand` 和 `LimitPolicyActivationDTO` 表达策略激活请求和结果。 |
+
+### loadup-pay-contracts-events
+
+本工件提供 acquire/payment 发布的跨服务事实事件与公开生命周期枚举，不包含请求响应、领域聚合或服务实现。
+
+- `event.acquire`：订单快照与订单状态。
+- `event.payment`：付款/退款快照、结果、商户退款及订单退款汇总事件，以及付款/退款状态。
+- 发布方与消费方依赖同一版本；消费端校验来源、事件身份、来源版本及金额约束，不能用到达顺序覆盖较新的事实。
+
+请求响应归提供方 client，商业合约引用归 commercial；依赖及转换规则见 [契约架构](./#architecture)。事件消费与 receipt/投影更新的事务边界见各服务架构文档。
+
+#### 事实与交付
+
+BusinessEventTypes 定义付款终态/快照、退款结果/快照/进展、订单退款汇总和订单快照的 canonical 类型。BusinessFact 保持业务身份、原聚合版本、时间和不可变 data，不含目的地或 deliveryId；每目标调用 delivery 生成 EventEnvelope。producer 声明不是认证身份，消费方必须保留实际服务身份/权限、本地原绑定、证据和幂等门禁。
+
+FrozenEventTypes 仅允许各 DTO/入口声明的原 v1 冻结标签，不改写旧 payload/header/digest；DTO 内保留的 REALTIME_TYPE/FEE_TYPE/TYPE 是旧交付标签，不用于新事实生产。不可将 deliveryId 当业务事实或资金凭证。
+
+#### 自包含财务证据
+
+PaymentFinancialEvidence 冻结原付款绑定、活动尝试、终态证据、版本、原金额及发起/成功时间、永久不收款围栏；RefundFinancialEvidence 引用完整原付款并补齐退款、累计、容量版本和退款时间。PaymentOutcomeEventDTO/RefundOutcomeEventDTO 与 proof 逐字段一致。
+
+新生产使用 pay.payment.financial-outcome.v1 / pay.payment.refund-financial-outcome.v1（schema=1），必须有 proof。旧 canonical/限定目标类型仅接受原 null-proof 形态，旧 JSON 缺字段按 null 读取且 null 不序列化；新类型缺证据不得降级。业务身份不代替实际服务认证与权限。
+
+### loadup-pay-contracts-payment
+
+本模块提供收单、付款、产品、限额和查询投影等服务共同使用的支付值类型。服务间 HTTP 方法、请求和响应从提供方的 `*-client` 接入。
+
+[`ChannelPaymentWindow`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/ChannelPaymentWindow.java) 统一合约等待、首次预占和渠道提交的时间约束。微信和支付宝按截止时间截断到秒后计算剩余时长，支付宝单笔付款最多 15 天。
+
+#### 能力与入口
+
+[`ChannelPaymentSubject`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/ChannelPaymentSubject.java) 生成和校验付款标题。支付宝将 `/`、`=`、`&` 换成对应全角字符。微信付款码先将 XML 编码器不支持的补充字符、U+FFFE 和 U+FFFF 替换为全角问号。所有微信标题超过 127 个 UTF-8 字节时去掉前导空白，按完整 Unicode 码点截断。
+
+`PaymentOutcomeDTO.operationId` 对应原付款的额度操作号，`payeeMerchantId` 对应收款商户。`succeededAt` 仅在 `SUCCEEDED` 时必填，取自原始渠道交易凭据。
+
+| 能力 | 接入类型 | 使用边界 |
+| --- | --- | --- |
+| 支付选项 | `PaymentBrand`、`PaymentMethod`、`AccessMode`、[`PaymentChoiceDTO`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/PaymentChoiceDTO.java) | 表达品牌、方式和接入模式。可用组合由服务结合产品条款和渠道能力判断。 |
+| 付款交互与动作 | [`PaymentInteractionDTO`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/PaymentInteractionDTO.java)、[`PaymentActionDTO`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/PaymentActionDTO.java) | 表达付款码、渠道身份、H5 场景等输入及后续唤起动作。按接口要求使用具体子类型。 |
+| 付款结果与回执 | `PaymentExecutionDTO`、`PaymentOutcomeDTO`、`PaymentSettlementFactsDTO`、`FeeRefundAckDTO` | 随提供方接口或事件使用，字段含义以对应接口或事件契约为准。 |
+| 限额结果 | `LimitReservationDTO`、`LimitExecutionPermitDTO`、`LimitReleaseDTO`、`LimitRestoreDTO` | 消费预占、执行许可、释放和恢复结果。远程操作经 [LimitCenter client](../limitcenter/#loadup-pay-limitcenter-client)。 |
+| CNY 金额 | [`PaymentAmounts`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-contracts/loadup-pay-contracts-payment/src/main/java/io/github/loadup/contracts/payment/PaymentAmounts.java) | 从非负整数分构造并校验金额。付款等要求正金额的操作还会执行自身校验。 |
+
+#### 最小示例
+
+```java
+import io.github.loadup.contracts.payment.PaymentAmounts;
+import io.github.loadup.contracts.payment.PaymentBrand;
+import io.github.loadup.contracts.payment.PaymentChoiceDTO;
+import io.github.loadup.contracts.payment.PaymentMethod;
+
+var choice = new PaymentChoiceDTO(PaymentBrand.WECHAT, PaymentMethod.JSAPI);
+var amount = PaymentAmounts.cnyAmount(1250L, "CNY"); // 12.50 元
+```
+
+#### 银联直连动作
+
+`{"channel":"UNIONPAY","method":"QR_CODE"}` 与 `{"channel":"UNIONPAY","method":"H5"}` 均传 NONE 交互。主扫返回 `DISPLAY_QR`，由收银台将 `data.qrCode` 原样编码。H5 返回 `FORM_POST`，仅向固定银联网关 `data.gateway` 提交 `data.fields` 中的 name/value 对。保留字符串原值和签名，禁止把交易参数附在 URL 上。动作过期后停止展示并查询原付款。
 
 ---
 
@@ -58,7 +136,7 @@ Acquire 维护本地订单准入和付款操作表示，避免其公开响应直
 
 商业合约引用归 `pay-contracts-commercial` 的 `io.github.loadup.contracts.commercial.ContractReference`。
 额度策略的规范化 SHA-256 v1 摘要由 `pay-contracts-commercial` 的 `LimitPolicyHash.compute(command)` 提供；发布方与 limitcenter 服务共用同一实现，字节布局即协议，变更需同时验证固定摘要。
-支付选择、付款交互及结果、限额结果和固定 CNY 金额校验归 [共享支付契约](../contracts-payment/#architecture)。
+支付选择、付款交互及结果、限额结果和固定 CNY 金额校验归 [共享支付契约](#loadup-pay-contracts-payment-实现)。
 Payment 的 HTTP 业务命令和应答归 `payment-client`，执行模型和渠道 SPI 归 Payment 内部。
 
 ProductCenter 内部的商业解析与编译共享既有公开条款、AcquiringTermsDTO、compilerVersion/schemaVersion 与规范化哈希协议。内部领域片段不进入 CompiledAcquiringTerms；消费方 acquire/payment 的 DTO 与 RemoteContractConverter 保持原结构。
@@ -66,3 +144,63 @@ ProductCenter 内部的商业解析与编译共享既有公开条款、Acquiring
 BusinessEventTypes 和 BusinessFact 定义业务事实，FrozenEventTypes 限定已冻结标签的读取范围。业务事实不含目标/deliveryId；每目标投递仍使用原 EventEnvelope 字段，data 为原不可变 DTO。新增生产只写 canonical 类型；原冻结目标标签只在指定载荷/消费入口读取，既有 digest 不归一化。名称变化不增加金融证据，也不改变 JWT、安全范围或查证要求。
 
 PaymentFinancialEvidence 和 RefundFinancialEvidence 将外层 DTO 与 proof 绑定；完整证据使用独立新类型且不得缺 proof 降级。
+
+### 工件边界与实现
+
+#### loadup-pay-contracts-commercial 实现
+
+本工件定义合约引用、准入、条款快照和额度策略的数据结构。`ContractReference` 标识原始商业修订与已编译条款，
+产品中心负责发布规则和编译条款，消费服务按各自用例使用快照。
+
+条款中的 `ChannelCapabilityDTO` 复用 [共享支付契约](#loadup-pay-contracts-payment-实现) 的品牌、支付方式和接入模式。
+其余生产依赖为 Framework 的 `commons-dto`、`commons-error`、`commons-json`，以及 Jakarta Validation API 和 Swagger 注解。
+服务 client 和领域层可消费本工件，HTTP 接口归提供方 client，跨服务事实事件归 [事件契约](#loadup-pay-contracts-events-实现)。
+
+[本模块接入](./#loadup-pay-contracts-commercial) · [Pay 契约所有权](./#architecture)
+
+#### loadup-pay-contracts-events 实现
+
+Maven 坐标：`io.github.loadup-cloud:loadup-pay-contracts-events:0.0.1-SNAPSHOT`。本工件只定义 acquire/payment 发布的跨服务事实 DTO、状态枚举和事件类型，不包含领域聚合、请求响应 API、传输实现或数据库访问。发布方与消费方依赖同一契约版本。
+
+##### 契约内容
+
+- Acquire：完整订单快照及订单生命周期状态。
+- Payment：付款和退款快照、付款/退款结果、商户退款通知、订单退款汇总，以及对应状态枚举。
+- `BusinessEventTypes` 是业务事实类型词汇；`BusinessFact` 携带业务事件 ID、生产方、类型、schema 版本、聚合 ID/版本、发生时间与不可变数据。每个目的地通过 `delivery(deliveryId)` 派生带独立 delivery ID 的 `EventEnvelope`，delivery 标识不属于业务事实。
+- `FrozenEventTypes` 和 DTO 的 `requireEnvelope` 用于验证已冻结投递标签。旧载荷、类型和回执摘要按原形读取，不得重写为新事实或把 delivery ID 解释为业务身份。
+
+##### 金融证据边界
+
+新付款金融事实使用 `pay.payment.financial-outcome.v1`，新退款金融事实使用 `pay.payment.refund-financial-outcome.v1`，schema 版本为 1，必须携带对应 proof。`PaymentFinancialEvidence` 固定原付款身份、金额、状态版本、终态证据、活动尝试、发起/成功时间及执行围栏；`RefundFinancialEvidence` 固定成功退款、累计退款、容量版本和时间，并嵌入原付款证据。结果 DTO 校验 proof 字段与外层结果逐项一致。
+
+旧 canonical 或目标限定 v1 事件继续使用原有无 proof 形态；缺失的旧 JSON 字段按 null 读取且 null 不写出。新金融类型缺少证据必须拒绝，不能降级为旧类型。事件本身不认证发送方：消费端仍须验证实际服务主体、权限、来源身份、版本和幂等性。该契约不单独构成支付成功、退款成功或商户收款证明，资金处置必须遵循对应业务服务的完整校验规则。
+
+##### 事实流转
+
+```mermaid
+flowchart LR
+    A[acquire 订单事实] --> F[BusinessFact 不可变事实]
+    P[payment 付款与退款事实] --> F
+    F --> E[按目标生成 EventEnvelope]
+    E --> V[消费端认证来源并校验版本与证据]
+    V --> R[本地回执与投影或业务更新]
+```
+
+各服务的投递事务、重放和验收边界见 [Acquire](../acquire/#architecture)、[Payment](../payment/#architecture)、[Realtime](../realtime/#architecture) 与 [Pay 总体架构](../#architecture)。
+
+#### loadup-pay-contracts-payment 实现
+
+##### 职责与依赖
+
+本工件维护跨服务共用的支付词汇与数据结构。Payment 管理付款、退款和渠道绑定，Acquire 管理订单和付款占用，LimitCenter 管理额度。HTTP 方法及其权限由提供方 client 定义，业务事实的事件格式由 [事件契约](#loadup-pay-contracts-events-实现) 维护。Payment 的渠道执行模型与厂商协议分别归 [Payment Execution](../payment/#loadup-pay-payment-execution-实现) 和 [Payment Channel](../payment/#loadup-pay-payment-channel-实现)。
+
+生产依赖为 Framework 的 `commons-dto`、`commons-json`、`commons-error`，以及 Jackson 注解、Jakarta Validation API 和 Swagger 注解。各服务按需依赖这些纯类型，事件工件也可引用它们。商户规则、状态迁移、数据表和事务由对应服务维护。
+
+##### 契约约束
+
+- `PaymentAmounts` 在支付边界校验固定 `CNY` 和非负整数分，复用 Framework 的 `Money`。零金额与执行层是否允许该笔交易由具体业务语义决定。
+- `PaymentInteractionDTO` 使用 JSON 字段 `type` 区分无交互、付款码、渠道身份和 H5 场景。动作由 `PaymentActionDTO` 包装类型、有效期和具体数据。修改子类型时需同步调用方的映射、校验和 JSON 样例。
+- 部分 DTO 在构造时将时间转换到业务时区。付款码、身份值、动作内容和额度许可中的敏感字段按各类型标注从诊断输出隐藏。
+- `PaymentOutcomeDTO` 携带 Payment 已持久化的付款快照、执行围栏状态、原额度操作号和收款商户号。成功时还携带渠道凭据确认的成功时间。`PaymentChoiceDTO` 只表达品牌和支付方式，实际渠道开通、路由及执行资格由业务服务判定。
+
+[本模块接入](./#loadup-pay-contracts-payment) · [Pay 契约所有权](./#architecture)

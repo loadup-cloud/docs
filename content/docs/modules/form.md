@@ -79,16 +79,24 @@ Web 模块提供。Pay 接入方式与后续验收见 [架构设计](./#architec
 目前组和模板共用版本表，定义正文使用类型明确的 DTO 保存。字段、字段版本、发布版本、选中条目和提交字段值都有独立记录，提交值通过字段版本 ID 定位，关联由应用校验。设计文档中的
 Pay 生成模板、合约绑定和对应管理页面属于后续接入。
 
-## 子模块入口
-
-- 客户端契约的[接入](../form-client/)与[设计](../form-client/#architecture)。
-- 业务实现的[接入](../form-core/)与[设计](../form-core/#architecture)。
-- Web 适配的[接入](../form-web/)与[设计](../form-web/#architecture)。
-
 ## 提交附件
 
 提交草稿时可在 `uploadTokens` 中传入最多 20 个已完成的 File 直传 token。提交事务同时登记附件归档，
 返回的 `attachmentIds` 等于这些 token，可通过 File 查询归档状态。用相同幂等键重试时提交相同的附件集合。
+
+## 工件与源码入口
+
+| 工件（io.github.loadup-cloud） | 主要入口 |
+| --- | --- |
+| [loadup-modules-form-client](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-client/pom.xml) | [FormCatalog](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-client/src/main/java/io/github/loadup/modules/form/client/FormCatalog.java)、[FormRuntime](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-client/src/main/java/io/github/loadup/modules/form/client/FormRuntime.java) |
+| [loadup-modules-form-core](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-core/pom.xml) | [FormAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-core/src/main/java/io/github/loadup/modules/form/app/FormAutoConfiguration.java) |
+| [loadup-modules-form-web](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-web/pom.xml) | [FormController](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-form/loadup-modules-form-web/src/main/java/io/github/loadup/modules/form/web/FormController.java) |
+
+## Web 适配
+
+`loadup-modules-form-web` 为表单目录和填写用例提供 Spring MVC API。Maven 坐标为 `io.github.loadup-cloud:loadup-modules-form-web`。宿主需安装 core、Servlet Web 和 LoadUp 授权组件；自动配置要求 `FormCatalog`、`FormRuntime` 及授权自动配置可用。
+
+`FormController` 的类级路径为 `/forms/{namespace}`。主要入口包括 `GET /fields`、`PUT /groups`、`POST /templates/{id}/publish`、`POST /instances/start`、`PUT /instances/draft` 和 `POST /instances/submit`。在 LoadUp WebMVC 默认配置下，完整外部路径前缀为 `/api/forms/{namespace}`。具体授权码和部署条件见[模块 README](./)。
 
 ---
 
@@ -213,7 +221,7 @@ Key 取值的依据，商业快照是支付执行的依据。二者通过不可�
    `BASE.ONLINE / PAY_METHOD = H5`，通知保持未选。服务端带入锁定的 1 天。直接提交 `payType` 或把结算周期改为 7 都会被拒绝。
 5. **预览并签约。** Pay 在事务外查询可信商户资料，然后在本地事务中校验方案和商户资格、草稿版本、所选产品的依赖与互斥、支付方式与渠道模式的兼容性及既有商业条款。成功时一并冻结实例、保存合约
    `C9001 / 1`
-   和商业快照。失败保留可编辑的原草稿。并发或重复请求通过请求键、摘要、版本和唯一绑定保护，同键同内容返回原结果，同键不同内容报冲突。[现有签约服务](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/MerchantContractService.java)
+   和商业快照。失败保留可编辑的原草稿。并发或重复请求通过请求键、摘要、版本和唯一绑定保护，同键同内容返回原结果，同键不同内容报冲突。[现有签约服务](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-merchantcenter/loadup-pay-merchantcenter-contract/src/main/java/io/github/loadup/merchantcenter/contract/app/service/MerchantContractService.java)
 6. **读取值。** 业务应用用 `C9001 / 1` 定位 `F7001`，在已选条目 `BASE.ONLINE` 读取 `PAY_METHOD`，得到 `PaymentMethod.H5`
    ，来源为“签约填写”。同处读取 `SETTLEMENT_DAYS` 得到整数 1，来源为“销售方案 V3 锁定”。V4 改默认值或改标签后，原修订结果仍相同。
 
@@ -236,3 +244,17 @@ Key 取值的依据，商业快照是支付执行的依据。二者通过不可�
 `PAY_METHOD`。在线改签、任意脚本规则和独立远程表单服务留待有具体业务需求时另行设计。
 
 P0 跳过。实际接入普通表单或 Pay 时，前后端在相应实施阶段一起确认具体字段 Key、类型、枚举编码和条目地址。
+
+### Web 适配
+
+Web 层处理路由、当前主体、授权和响应结构，把目录及填写请求交给 core Facade。
+
+##### 请求路径
+
+`FormWebAutoConfiguration` 仅在 Servlet Web 环境，且 `FormCatalog`、`FormRuntime` 与授权自动配置存在时注册 `FormController`。控制器基路径为 `/forms/{namespace}`；LoadUp WebMVC 默认外部前缀为 `/api`。
+
+设计接口由 `FormCatalog` 处理字段、字段组和模板查询、保存、预览及发布。填写接口由 `FormRuntime` 处理实例创建、详情、草稿和提交，控制器从 `Principal` 取得 actor。方法通过设计、发布和填写权限码分别保护。`readValue` 等业务后端消费接口属于 Java Facade，不是本 Controller 的 HTTP 路由。
+
+##### 边界
+
+Web 依赖 core 和授权/WebMVC 组件，不执行领域编译或持久化。外部认证与授权策略由宿主配置；表单状态规则由 core 执行。完整字段和发布模型见[动态表单架构](./#architecture)。

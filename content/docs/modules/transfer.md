@@ -47,7 +47,7 @@ Admin 的任务详情提供「更换源文件并重试」。导出仍由服务�
 本地启动器的 `demo-csv-import` 只校验简单 `value,label` CSV 并生成报告，不写业务表；`demo-csv-export` 生成示例
 CSV。接入业务表时替换为自己的处理器。
 
-HTTP 用法见 [Web 适配](../transfer-web/)，一致性设计见 [ARCHITECTURE.md](./#architecture)。
+HTTP 用法见 [Web 适配](#web-适配)，一致性设计见 [ARCHITECTURE.md](./#architecture)。
 
 ## 导出字段脱敏
 
@@ -63,9 +63,9 @@ ThreadLocal 传播到任务来绕过校验。
 
 | 子模块                                               | 用途                                                                                  |
 |------------------------------------------------------|---------------------------------------------------------------------------------------|
-| [`client`](../transfer-client/) | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                                        |
-| [`core`](../transfer-core/)     | 领域模型、用例服务、DTO 映射、默认 Spring JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
-| [`web`](../transfer-web/)       | 可选 Spring MVC 适配；自动引入 core                                                   |
+| `client` | 对外 DTO、请求契约；不依赖 Spring 或持久化实现                                        |
+| `core`     | 领域模型、用例服务、DTO 映射、默认 Spring JDBC Gateway 与 Flyway 迁移；程序化接入入口 |
+| [`web`](#web-适配)       | 可选 Spring MVC 适配；自动引入 core                                                   |
 
 `TransferTaskService` 现在位于 `io.github.loadup.modules.transfer.app.service`；公开结果位于
 `io.github.loadup.modules.transfer.client.dto`。领域 Gateway 不引用客户端 DTO，也不引用数据库或 Spring API。HTTP
@@ -113,6 +113,36 @@ PowerJob 部署使用 `binder-type: powerjob` 和相同的任务配置。任务�
 `spring.flyway.locations` 中显式加入 `classpath:db/migration/modules/{vendor}/transfer`，与应用自己的迁移共同自动执行。
 不要用共享根 `classpath:db/migration` 表达应用隔离；它也会扫描依赖 JAR。
 Transfer 依赖 File 业务模块，消费应用还需加入 `classpath:db/migration/modules/{vendor}/file`。
+
+## 工件与源码入口
+
+| 工件（io.github.loadup-cloud） | 主要入口 |
+| --- | --- |
+| [loadup-modules-transfer-client](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-client/pom.xml) | [TransferTaskFacade](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-client/src/main/java/io/github/loadup/modules/transfer/client/facade/TransferTaskFacade.java) |
+| [loadup-modules-transfer-core](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-core/pom.xml) | [TransferAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-core/src/main/java/io/github/loadup/modules/transfer/app/autoconfigure/TransferAutoConfiguration.java)、[TransferPersistenceAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-core/src/main/java/io/github/loadup/modules/transfer/infrastructure/autoconfigure/TransferPersistenceAutoConfiguration.java) |
+| [loadup-modules-transfer-web](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-web/pom.xml) | [TransferTaskController](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-transfer/loadup-modules-transfer-web/src/main/java/io/github/loadup/modules/transfer/web/TransferTaskController.java) |
+
+## Web 适配
+
+引入 `loadup-modules-transfer-web` 后，在任务服务可用时注册 `/api/transfer-tasks/**`。所有端点需要登录；普通用户只能查询和重试自己的任务，管理员可用
+`ownerId` 查询指定用户的列表。只使用 Java 接口时，宿主可省略 web 工件。
+
+| 方法 | 路径                          | 用途                                                            |
+|------|-------------------------------|-----------------------------------------------------------------|
+| GET  | `/api/transfer-tasks/import-settings` | 查询 S3 直传可用性 `directUpload` 和导入上限 `maxInputBytes` |
+| POST | `/api/transfer-tasks/imports` | 传 `handlerKey`、`options`，并在 `sourceFileId` 和 `sourceUploadToken` 中选择一个 |
+| POST | `/api/transfer-tasks/exports` | 提交导出，传 `handlerKey`、`options`                            |
+| POST | `/api/transfer-tasks/list`    | JSON 分页列表，可按 `kind`、`status` 筛选，管理员可传 `ownerId` |
+| POST | `/api/transfer-tasks/detail`  | JSON `{ "id": "..." }` 查询状态与进度                           |
+| POST | `/api/transfer-tasks/result`  | JSON `{ "id": "..." }` 获取结果文件 ID 和下载路径               |
+| POST | `/api/transfer-tasks/retry`   | JSON `{ "id": "..." }` 重发排队任务或重试失败任务               |
+
+已有文件导入使用正式文件 ID。直传导入先完成 File 上传会话，再提交其 token。任务在归档期间显示 `WAITING_SOURCE`，归档后自动排队。
+`SOURCE_FAILED` 的任务通过 `/api/transfer-tasks/retry` 提交原任务 `id` 和一个新的 `sourceFileId` 或 `sourceUploadToken`。
+结果下载继续使用 `/api/files/{resultFileId}/content`，遵循文件资源模块的权限和二进制响应。任务
+JSON 响应使用全局 `{result, data}` 包装；任务失败详情不暴露处理器异常栈。
+
+设计见 [ARCHITECTURE.md](./#web-适配)。
 
 ---
 
@@ -179,3 +209,15 @@ epoch 上接管并再次自增 epoch，旧 epoch 的写入随即全部失效。r
 - 2026-12-16 在本地 OrbStack 单节点 Kubernetes 临时命名空间部署两个 Boot Pod（共享独立 PostgreSQL 19 实例与 schema、Local DFS hostPath 与 KMS 文件），通过各自 Pod port-forward 提交 20 个 `demo-csv-export`；两个 Pod 各自的 `loadup.task.delivery?tag=outcome:success` 均记录 10 次成功，20 个任务全部 `SUCCEEDED`、各自拥有独立 `result_file_id`、`loadup_task` 清空，结果文件经两个 Pod 下载均返回 HTTP 200 与 45 字节。`local` profile 固定监听 `127.0.0.1`，Pod 就绪探针访问 Pod IP 失败，本次未验证 Kubernetes Service/Ingress、Pod IP 就绪探针或跨节点调度；临时命名空间、镜像、数据与文件已清理。
 - 2026-12-16 在同一本地 OrbStack 单节点 Kubernetes 环境以 `--server.address=0.0.0.0` 覆盖监听地址重新验证双 Boot Pod：两个 Pod 的 `/actuator/health` Pod IP 就绪探针均通过，`loadup-boot` Service Endpoints 同时包含两个 Pod IP；经 Service port-forward 登录并提交 20 个 `demo-csv-export`，两个 Pod 的 `loadup.task.delivery?tag=outcome:success` 均记录 10 次成功，20 个任务全部 `SUCCEEDED`、20 个独立 `result_file_id`、`loadup_task` 清空，结果文件经 Service 与两个 Pod 下载均返回 HTTP 200 与 45 字节。临时命名空间、镜像、数据与文件已清理；该验证仍为单节点本地 Kubernetes，未覆盖 Ingress、跨节点调度或真实 S3/跨主机 DFS。
 - 2026-12-16 在本地 OrbStack 单节点 Kubernetes 临时命名空间部署单个 Boot Pod（共享隔离 PostgreSQL 19 实例与 schema、Local DFS hostPath 与 KMS 文件），并在现有 `loadup-pay` Gateway `https` 监听（主名 `cashier.k8s.orb.local`）上新增仅匹配健康检查、登录、Transfer 任务与文件下载路径的临时 HTTPRoute 及跨命名空间 ReferenceGrant（`Accepted`/`ResolvedRefs` 均为 True）。经 Gateway 校验本地 CA 实测：`/actuator/health` 返回 200/`UP`，管理员登录返回 200，提交 `demo-csv-export` 后任务 `SUCCEEDED`（代次 1，2/2），结果文件经 Gateway 下载返回 HTTP 200 与 45 字节；临时路由、命名空间、Pod、镜像与数据已清理。该验证仍为单节点本地 Kubernetes 环境，未覆盖跨节点/生产 Ingress、外部负载均衡或真实 S3/跨主机 DFS。
+
+### Web 适配
+
+`TransferTaskController` 是 `TransferTaskService` 的可选 MVC 入口。自动配置仅在任务服务与文件资源可用时创建
+Controller。业务处理器由应用注册，不在 Web 模块内解析格式或访问数据库。
+
+部署由固定配置与入口 Header 校验确定，所有者来自已验证的 `LoadUpUser.userId`
+。提交时不接受调用方指定所有者；查询和重试在服务层再次校验任务所有权。管理员查询列表可选指定用户，但结果文件下载仍由文件资源模块授权。
+
+Web 层返回任务状态与文件 ID，不直接串流输出。浏览器按任务 ID 轮询状态，成功后再调用结果和文件下载接口，避免长连接承载导入导出工作。
+
+接入见 [README.md](./#web-适配)。

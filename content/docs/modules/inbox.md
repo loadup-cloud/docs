@@ -30,11 +30,21 @@ Gotone 的 `IN_APP` 任务传入收件人 ID、渲染内容和稳定的 `deliver
 
 [Gotone 投递说明](../gotone/)
 
-## 子模块入口
+## 工件与源码入口
 
-- 客户端契约的[接入](../inbox-client/)与[设计](../inbox-client/#architecture)。
-- 业务实现的[接入](../inbox-core/)与[设计](../inbox-core/#architecture)。
-- Web 适配的[接入](../inbox-web/)与[设计](../inbox-web/#architecture)。
+| 工件（io.github.loadup-cloud） | 主要入口 |
+| --- | --- |
+| [loadup-modules-inbox-client](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-client/pom.xml) | [InboxFacade](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-client/src/main/java/io/github/loadup/modules/inbox/client/facade/InboxFacade.java)、[InboxReceiver](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-client/src/main/java/io/github/loadup/modules/inbox/client/facade/InboxReceiver.java) |
+| [loadup-modules-inbox-core](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-core/pom.xml) | [InboxAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-core/src/main/java/io/github/loadup/modules/inbox/app/InboxAutoConfiguration.java)、[InboxPersistenceAutoConfiguration](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-core/src/main/java/io/github/loadup/modules/inbox/infrastructure/InboxPersistenceAutoConfiguration.java) |
+| [loadup-modules-inbox-web](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-web/pom.xml) | [InboxController](https://github.com/loadup-cloud/loadup-modules/blob/main/loadup-modules-inbox/loadup-modules-inbox-web/src/main/java/io/github/loadup/modules/inbox/web/InboxController.java) |
+
+## Web 适配
+
+`loadup-modules-inbox-web` 提供认证用户的收件箱 API，Maven 坐标为 `io.github.loadup-cloud:loadup-modules-inbox-web`。宿主同时引入 core、LoadUp WebMVC、授权组件和 Servlet Web。
+
+`InboxController` 路由基路径是 `/inbox`，提供 `POST /list`、`/unread-count`、`/read`、`/read-all` 和 `/archive`。控制器从认证的 `LoadUpUser` 获取 userId，客户端不能指定其他收件人。默认 WebMVC 外部路径为 `/api/inbox`。通过 `loadup.modules.inbox.web.enabled=false` 可关闭 Web 自动配置。
+
+自动配置条件、消息所有权和 Gotone 投递衔接见[Inbox 架构](./#architecture)。
 
 ---
 
@@ -90,3 +100,11 @@ flowchart LR
 控制器不接受请求体提供的收件人身份。列表、未读计数、已读和归档操作都使用登录用户 ID；Gateway 的读写查询再以 `recipient_id` 限定所有权。归档消息从正常列表隐藏，历史记录仍保留。
 
 Controller 基路径为 `/inbox`，包含 `POST /list`、`/unread-count`、`/read`、`/read-all` 和 `/archive`；LoadUp WebMVC 默认外部路径含 `/api`。更多模块接入与接口摘要见[README](./)。
+
+### Web 适配
+
+Web 层只负责认证主体提取、请求 DTO 转换和响应封装，不接受客户端指定收件人 ID。
+
+`InboxWebAutoConfiguration` 在 `InboxFacade` 可用且 `loadup.modules.inbox.web.enabled` 未关闭时注册 Controller 和转换器。`InboxController` 的基路径为 `/inbox`。每个操作先从已认证的 `LoadUpUser` 读取 userId，再把该 ID 与请求内容传给 `InboxFacade`。因此列表、未读计数、读取和归档都沿同一主体边界执行。
+
+具体路由为 `POST /list`、`/unread-count`、`/read`、`/read-all` 和 `/archive`。LoadUp WebMVC 默认加 `/api` 外部前缀。存储层再次按 recipient_id 限定操作对象，详见[收件人访问流程](#收件人读取和状态更新)。

@@ -92,6 +92,124 @@ public class LoginService {
 
 Apache-2.0 — 详见项目根目录 [LICENSE](https://github.com/loadup-cloud/loadup-framework/blob/main/LICENSE)。
 
+## 按工件接入
+
+### loadup-components-captcha-api
+
+验证码的业务契约与接口模块；实现由独立模块提供。
+
+#### 装配与配置
+
+模块提供以下自动配置入口；实际启用条件和配置项以对应类及父模块 README 为准：
+
+- `CaptchaAutoConfiguration`
+
+#### 设计
+
+内部边界、依赖与源码入口见 [ARCHITECTURE.md](./#loadup-components-captcha-api-实现)。
+
+#### 接入步骤
+
+通过 `loadup.captcha.binder-type` 选择 tianai 或 nanocaptcha；业务层注入 `CaptchaTemplate`。
+运行时还需在应用侧引入一种对应 binder；仅有接口 jar 不会创建实际后端能力。
+
+#### 配置入口
+
+| 前缀             | 配置类                                                                                          |
+|------------------|-------------------------------------------------------------------------------------------------|
+| `loadup.captcha` | [`CaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaProperties.java) |
+
+#### 对外契约
+
+- [`CaptchaProvider`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaProvider.java)
+- [`CaptchaTemplate`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaTemplate.java)
+
+#### 自动装配
+
+- [ `CaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/autoconfigure/CaptchaAutoConfiguration.java)
+    - 启用条件：`@ConditionalOnSingleCandidate(CaptchaProvider.class)`。
+
+### loadup-components-captcha-binder-nanocaptcha
+
+验证码的具体后端适配模块；由集成方按需引入。
+
+#### 装配与配置
+
+模块提供以下自动配置入口；实际启用条件和配置项以对应类及父模块 README 为准：
+
+- `NanocaptchaAutoConfiguration`
+
+#### 设计
+
+内部边界、依赖与源码入口见 [ARCHITECTURE.md](./#loadup-components-captcha-binder-nanocaptcha-实现)。
+
+#### 接入步骤
+
+通过 `loadup.captcha.binder-type` 选择 tianai 或 nanocaptcha；业务层注入 `CaptchaTemplate`。
+此 jar 负责接入具体技术实现；业务模块继续面向 API/facade 编程。
+
+#### 最小配置
+
+```yaml
+loadup:
+  captcha:
+    binder-type: nanocaptcha
+```
+
+同一应用只启用与该值对应的 binder；其他可选项见下方配置类及父模块 README。
+
+#### 配置入口
+
+| 前缀                                | 配置类                                                                                                              |
+|-------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+| `loadup.captcha.binder.nanocaptcha` | [`NanocaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-nanocaptcha/src/main/java/io/github/loadup/components/captcha/nanocaptcha/NanocaptchaProperties.java) |
+
+#### 自动装配
+
+- [ `NanocaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-nanocaptcha/src/main/java/io/github/loadup/components/captcha/nanocaptcha/autoconfigure/NanocaptchaAutoConfiguration.java)
+    - 启用条件：`@ConditionalOnProperty(prefix = "loadup.captcha", name = "binder-type", havingValue = "nanocaptcha")`。
+
+### loadup-components-captcha-binder-tianai
+
+验证码的具体后端适配模块；由集成方按需引入。
+
+#### 装配与配置
+
+模块提供以下自动配置入口；实际启用条件和配置项以对应类及父模块 README 为准：
+
+- `TianaiCaptchaAutoConfiguration`
+
+#### 设计
+
+内部边界、依赖与源码入口见 [ARCHITECTURE.md](./#loadup-components-captcha-binder-tianai-实现)。
+
+#### 接入步骤
+
+通过 `loadup.captcha.binder-type` 选择 tianai 或 nanocaptcha；业务层注入 `CaptchaTemplate`。
+此 jar 负责接入具体技术实现；业务模块继续面向 API/facade 编程。
+
+#### 最小配置
+
+```yaml
+loadup:
+  captcha:
+    binder-type: tianai
+```
+
+同一应用只启用与该值对应的 binder；其他可选项见下方配置类及父模块 README。
+
+#### 配置入口
+
+| 前缀                           | 配置类                                                                                                             |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------------|
+| `loadup.captcha.binder.tianai` | [`TianaiCaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-tianai/src/main/java/io/github/loadup/components/captcha/tianai/TianaiCaptchaProperties.java) |
+
+#### 自动装配
+
+- [ `TianaiCaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-tianai/src/main/java/io/github/loadup/components/captcha/tianai/autoconfigure/TianaiCaptchaAutoConfiguration.java)
+    - 启用条件：
+      `@ConditionalOnProperty(prefix = "loadup.captcha", name = "binder-type", havingValue = "tianai", matchIfMissing = true)`。
+
 ---
 
 <a id="architecture"></a>
@@ -105,9 +223,9 @@ Apache-2.0 — 详见项目根目录 [LICENSE](https://github.com/loadup-cloud/l
 
 此 POM 聚合以下模块，具体实现和配置由各子模块负责：
 
-- [`loadup-components-captcha-api`](../captcha-api/#architecture)
-- [`loadup-components-captcha-binder-tianai`](../captcha-binder-tianai/#architecture)
-- [`loadup-components-captcha-binder-nanocaptcha`](../captcha-binder-nanocaptcha/#architecture)
+- [`loadup-components-captcha-api`](#loadup-components-captcha-api-实现)
+- [`loadup-components-captcha-binder-tianai`](#loadup-components-captcha-binder-tianai-实现)
+- [`loadup-components-captcha-binder-nanocaptcha`](#loadup-components-captcha-binder-nanocaptcha-实现)
 
 ### 分层与调用路径
 
@@ -127,3 +245,89 @@ loadup-components-captcha
 聚合层只表达模块组合和依赖方向，实际能力由选定的子模块提供。
 
 集成方式与配置示例见 [README.md](./)。
+
+### 工件边界与实现
+
+#### loadup-components-captcha-api 实现
+
+- [ `CaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/autoconfigure/CaptchaAutoConfiguration.java)
+- [`CaptchaProvider`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaProvider.java)
+- [`CaptchaTemplate`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaTemplate.java)
+- [`DefaultCaptchaTemplate`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/DefaultCaptchaTemplate.java)
+
+`CaptchaTemplate` 统一生成与校验入口，单个 `CaptchaProvider` 负责算法及存储细节。
+
+```text
+业务调用 → CaptchaTemplate → SPI/领域契约 → 运行时实现
+```
+
+接口模块固定业务侧依赖方向；实现与基础设施通过独立模块接入。
+
+##### 装配规则
+
+- `CaptchaAutoConfiguration` 在以下条件下生效
+    - `@ConditionalOnSingleCandidate(CaptchaProvider.class)`
+    - `@ConditionalOnMissingBean(CaptchaTemplate.class)`
+
+##### 扩展契约
+
+- [`CaptchaProvider`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaProvider.java)：由实现方或调用方按接口定义对接。
+- [`CaptchaTemplate`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaTemplate.java)：由实现方或调用方按接口定义对接。
+
+##### 配置归属
+
+- [`CaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-api/src/main/java/io/github/loadup/components/captcha/CaptchaProperties.java) 绑定 `loadup.captcha`。
+
+#### loadup-components-captcha-binder-nanocaptcha 实现
+
+- [ `NanocaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-nanocaptcha/src/main/java/io/github/loadup/components/captcha/nanocaptcha/autoconfigure/NanocaptchaAutoConfiguration.java)
+- [`NanocaptchaProvider`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-nanocaptcha/src/main/java/io/github/loadup/components/captcha/nanocaptcha/NanocaptchaProvider.java)
+
+`CaptchaTemplate` 统一生成与校验入口，单个 `CaptchaProvider` 负责算法及存储细节。
+
+##### 装配规则
+
+- `NanocaptchaAutoConfiguration` 在以下条件下生效
+    - `@ConditionalOnClass(ImageCaptcha.class)`
+    - `@ConditionalOnProperty(prefix = "loadup.captcha", name = "binder-type", havingValue = "nanocaptcha")`
+
+##### 配置归属
+
+- [`NanocaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-nanocaptcha/src/main/java/io/github/loadup/components/captcha/nanocaptcha/NanocaptchaProperties.java) 绑定
+  `loadup.captcha.binder.nanocaptcha`。
+
+##### 校验与存储边界
+
+空 ID、非字符串输入及不存在或过期的验证码返回 `false`。字符串比较忽略大小写及两端空白；第一次有效类型的校验尝试即消费答案，错误答案也不可重试。非字符串输入不消费答案。
+
+答案保存在当前 JVM，达到 5000 条时清理过期条目；这不是硬容量上限，也不适合多实例共享校验。接入方需限制生成频率，并保证生成和校验落到同一实例。测试通过
+SDK 构造边界提供固定答案，真实 PNG 渲染覆盖数字和拉丁字符集，不反射读取答案。
+
+##### NanoCaptcha 3.0 兼容性
+
+使用 `ImageCaptcha.Factory.Builder.build().create()` 生成验证码，背景生产器位于 `image.background` 包。3.0 已移除中文生成器，
+`content` 仅支持 `numbers` 和 `latin`；中文或其他未知字符集在生成时抛出 `IllegalArgumentException`，不再静默回退为数字。校验继续由
+binder 比较答案，保留忽略大小写、两端空白及单次消费语义。
+
+#### loadup-components-captcha-binder-tianai 实现
+
+- [ `TianaiCaptchaAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-tianai/src/main/java/io/github/loadup/components/captcha/tianai/autoconfigure/TianaiCaptchaAutoConfiguration.java)
+- [`TianaiCaptchaProvider`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-tianai/src/main/java/io/github/loadup/components/captcha/tianai/TianaiCaptchaProvider.java)
+
+`CaptchaTemplate` 统一生成与校验入口，单个 `CaptchaProvider` 负责算法及存储细节。
+
+##### 装配规则
+
+- `TianaiCaptchaAutoConfiguration` 在以下条件下生效
+    - `@ConditionalOnClass(TACBuilder.class)`
+    - `@ConditionalOnProperty(prefix = "loadup.captcha", name = "binder-type", havingValue = "tianai", matchIfMissing = true)`
+
+##### 配置归属
+
+- [`TianaiCaptchaProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-captcha/loadup-components-captcha-binder-tianai/src/main/java/io/github/loadup/components/captcha/tianai/TianaiCaptchaProperties.java) 绑定
+  `loadup.captcha.binder.tianai`。
+
+##### 校验失败与日志
+
+支持数值百分比、轨迹对象及轨迹 JSON；空 ID、空输入、非法 JSON、未知输入类型或引擎异常返回 `false`。解析异常只记录异常类型，不记录轨迹
+JSON、异常消息或异常链，避免解析器泄露请求内容。关闭默认资源时由接入方提供资源，过期配置按类型传入引擎。

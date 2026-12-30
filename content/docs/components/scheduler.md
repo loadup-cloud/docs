@@ -43,8 +43,147 @@ Local 使用应用的 JVM 时区，PowerJob 使用 Server 的 JVM 时区。切�
 
 现有应用从 `loadup.scheduler.local.interval` 和 `initial-delay` 迁移时，需要为每个任务填写 Cron。Cron 按日历时间触发。已手工创建 PowerJob 任务的部署按 binder 文档迁移。持久化 Task 默认本地轮询，也可配置 `loadup.task.trigger: scheduler` 使用同一个 Scheduler。Task 自动提供每分钟一次的 `loadup-task-scan` 默认计划；同名显式 Cron 优先。
 
-- [Local binder](../scheduler-binder-local/)
-- [PowerJob binder](../scheduler-binder-powerjob/)
+- [Local binder](#loadup-components-scheduler-binder-local)
+- [PowerJob binder](#loadup-components-scheduler-binder-powerjob)
+
+## 按工件接入
+
+### loadup-components-scheduler-api
+
+引入 `io.github.loadup-cloud:loadup-components-scheduler-api`，版本由 BOM 管理。实现 `ScheduledTask` 并注册 Spring Bean。任务名是业务处理器与 `loadup.scheduler.tasks[].name` 的匹配键。
+
+| 能力 | 契约 |
+| ---- | ---- |
+| 自动触发 | 选择一个 binder，并在 `tasks` 中配置任务名和 Cron |
+| 手动触发 | 已装配 binder 的应用可调用 `SchedulerTemplate.trigger(name)` |
+| 仅提供任务 | 只引入 API 并注册任务 Bean，应用可由部署层装配 binder |
+
+### loadup-components-scheduler-binder-local
+
+部署依赖 `io.github.loadup-cloud:loadup-components-scheduler-binder-local`，通过 `loadup.scheduler.binder-type: local`
+使用应用进程内的调度器。
+
+```yaml
+loadup:
+  scheduler:
+    binder-type: local
+    tasks:
+      - name: transfer.scan
+        cron: "0/30 * * * * *"
+```
+
+| 能力     | 契约                                           |
+|----------|------------------------------------------------|
+| 定时触发 | 每个配置项独立计算 Cron，使用 JVM 时区         |
+| 执行线程 | 同一应用实例内串行执行，长任务可能推迟其他任务 |
+| 生命周期 | 应用关闭时取消未来触发，已开始的任务可完成     |
+| 多副本   | 每个实例触发自身的任务，业务负责记录领取与幂等 |
+
+### loadup-components-scheduler-binder-powerjob
+
+部署依赖 `io.github.loadup-cloud:loadup-components-scheduler-binder-powerjob`。平台部署后，应用按通用配置声明任务。
+
+```yaml
+loadup:
+  scheduler:
+    binder-type: powerjob
+    tasks:
+      - name: transfer.scan
+        cron: "0 * * * * *"
+```
+
+启动时 binder 按任务名同步标记为 `loadup-scheduler` 的任务定义。新增任务自动创建，Cron 变更更新原
+jobId，配置中移除的任务在下次启动时停用。应用停止时保留定义和运行历史。
+同步作用域是一个 PowerJob App。同一个 App 的所有副本应使用相同任务列表，新增任务或变更清单时应先启动一个副本完成同步，再扩容。PowerJob
+的创建接口没有按任务名称原子写入的能力。
+
+升级已有部署时，先停用指向 `loadupSchedulerProcessor` 且参数与配置任务同名的手工任务，再启用自动同步，以避免重复触发。原生业务
+Processor 的任务仍由 PowerJob 管理。
+
+#### 部署与配置
+
+先部署独立 PowerJob Server 和数据库，通过管理台创建 namespace / app，为应用分配 appName 和应用密码。Server 的 Spring/JPA
+运行时不放入业务应用类路径；Server 版本与 Worker/Client 一致。Server 管理口（默认 7700）与 HTTP 传输口（默认
+10010）职责不同，Worker 端口也需要 Server 能访问。
+
+```yaml
+powerjob:
+  worker:
+    enabled: true
+    app-name: merchant-app
+    server-address: powerjob-server:7700 # No http:// prefix
+    protocol: HTTP
+    port: 27777
+    store-strategy: DISK
+    allow-lazy-connect-server: false
+  client:
+    password: ${POWERJOB_APP_PASSWORD}
+```
+
+Worker 的配置、线程限制、发现、心跳、存储和关闭使用官方 `powerjob.worker.*`。多 Pod 下每个 Worker 需要独立的本地工作目录，按官方
+`-Dpowerjob.worker.workspace=/...` 设置；DISK 存储也不能代替业务幂等或数据恢复。
+
+选择 `powerjob` binder 会自动启用管理 Client，默认沿用 Worker 的 appName 和 Server 地址。两者应指向同一个 PowerJob
+App。密码由部署环境提供。消费工程也可提供自己的同类型 Bean。仅使用原生 SDK 的应用可单独通过 `powerjob.client.enabled: true`
+启用 Client。
+
+显式选择其他 binder 时，PowerJob 的自动配置会退让，已同步的远端定义仍由原 PowerJob App
+持有。切换前应停用这些定义或通过空任务列表执行一次同步，避免旧平台仍尝试派发。
+
+#### 开发 Processor
+
+```java
+@Component("settlementProcessor")
+public class SettlementProcessor implements BasicProcessor {
+    private final SettlementFacade settlements;
+    public SettlementProcessor(SettlementFacade settlements) { this.settlements = settlements; }
+    @Override
+    public ProcessResult process(TaskContext context) throws Exception {
+        settlements.reconcile();
+        return new ProcessResult(true);
+    }
+}
+```
+
+在 PowerJob 管理台创建 BUILT_IN / STANDALONE 任务，processorInfo 为 `settlementProcessor`，设置 CRON、API 或其他原生时间策略。配置按
+jobId 管理，修改原定义即可动态改期。原生 SDK 返回 ResultDTO，业务必须检查 success 后使用 data；runJob 的返回值是
+instanceId，不是业务请求号。
+
+Processor 调用业务 Facade；不要把 Controller、线程中的登录态或原始 HTTP 请求作为任务数据。业务元数据应显式存储/传递，在
+Processor 验证并绑定可信租户。框架不会从任意 jobParams 自动授予租户或用户身份。
+
+#### 能力矩阵
+
+| 能力                        | 契约                                                                                |
+|-----------------------------|-------------------------------------------------------------------------------------|
+| Scheduler 扫描入口          | 根据 tasks 自动注册并按任务名分派 ScheduledTask                                     |
+| Worker 生命周期             | 官方 Starter，原生配置与自动装配                                                    |
+| 管理 Client                 | PowerJob binder 自动启用，启动认证，关闭释放，允许覆盖                              |
+| 动态路由到处理器 / 调度策略 | 官方 Spring Processor / Server / SDK                                                |
+| 执行观测                    | Spring 管理的 BasicProcessor.process 建立 `loadup.powerjob.process` Observation     |
+| 指标标签                    | processor 类名、outcome；不以 jobId、instanceId、租户或 payload 作标签              |
+| 执行链上下文                | 每次调用建立独立 ScopedValue，含 jobId / instanceId / taskId / retryTimes，退出恢复 |
+| 返回 false / null / 抛异常  | false 保留并记录失败；null 转规范错误；异常原样抛回引擎，观测不保留敏感消息         |
+| 分布式上下文                | 不自动传播提交线程的 Trace、SecurityContext 或任意业务变量                          |
+| 告警、工作流、重试历史      | 使用原生 Server 能力，不另建执行记录或告警系统                                      |
+
+Observation 使用共享 ObservationRegistry，消费工程引入 Actuator/Observability 后由标准 `management.*` 导出指标和追踪；无
+Registry 时使用 NOOP。Spring AOP 的正常代理约束适用，默认使用普通、非 final 的 Processor
+类。原生方法级处理器和动态容器内部产生的对象不保证经过该切面；MapReduce 的 map/reduce 回调也不等同于
+BasicProcessor.process。
+
+#### 关键运行语义
+
+- 管理 HTTP 就绪不等于有可用 Worker；无 Worker 时触发可能直接失败。
+- jobId 是定义身份，instanceId 是执行身份；binder 在应用和管理标记的范围内检查配置任务名冲突。
+- 删除定义是逻辑删除（99），查询可能返回已删定义；不代表撤回已产生的业务效果。
+- 实例重试与任务重试是两层语义，副作用使用业务幂等；runJob 超时不表示服务端未接受。
+- 普通 cron 扫描周期为 15 秒，不承诺秒级实时性；独立任务时区、退避与重试策略按原生能力设计。
+- 多 Server、多 Worker、k8s 故障切换和容量验证仍需在生产部署环境验收。
+
+#### 验证边界
+
+单测使用模拟 Client 覆盖任务新增、同 ID 更新、移除停用、分派和原生 Processor 观测。真实 Server 的通信、触发精度和多副本部署需在对应环境验收。
 
 ---
 
@@ -71,3 +210,24 @@ Local binder 注册并取消 Spring Cron 触发器。PowerJob binder 通过原�
 新增阿里云、AWS 等平台时，独立模块按 `loadup.scheduler.binder-type` 装配一个 `SchedulerProvider`，并声明
 `@AutoConfiguration(before = SchedulerAutoConfiguration.class)`。Provider 接收标准任务定义和按名称分派的回调，负责转换
 Cron、校验平台支持的频率和管理平台任务生命周期。接收平台触发的方式与身份校验由 binder 实现。
+
+### 工件边界与实现
+
+#### loadup-components-scheduler-api 实现
+
+`ScheduledTask` 定义名称和业务执行逻辑。`TaskSchedule` 定义任务名与六字段 Cron，供 binder 消费。
+`SchedulerTemplate` 匹配配置和任务 Bean，校验完整任务列表后再启动 binder，并负责同名任务的 JVM 内重叠抑制。
+
+#### loadup-components-scheduler-binder-local 实现
+
+`LocalSchedulerProvider` 使用独立的 Spring `ThreadPoolTaskScheduler`，为每个配置项注册 `CronTrigger`。触发时按任务名回调
+`SchedulerTemplate`。
+单个任务失败会记录任务名和异常类型。停止或注册失败时取消已建立的触发器并关闭任务线程池。
+
+#### loadup-components-scheduler-binder-powerjob 实现
+
+`PowerJobSchedulerProvider` 使用管理 Client 同步任务清单。定义以 PowerJob App、管理标记和任务名识别，使用原生 jobId 更新现有定义。配置缺失的已管理任务通过停用保留历史。SDK 调用失败时应用启动失败。若之前部分定义已成功写入，下次启动从当前定义继续同步。
+
+`loadupSchedulerProcessor` 是 Spring 管理的 `BasicProcessor`。它将原生 jobParams 中的任务名交给统一分派回调，执行异常交给 Worker 记录。默认单实例并发、平台任务和实例重试均为零。应用关闭时解除本地分派绑定。
+
+原生 Worker 由官方 Starter 装配。选中其他 binder 时跳过 Worker 和管理 Client 的自动配置。PowerJob Processor 切面保留原生执行上下文和 Micrometer Observation。

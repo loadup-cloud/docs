@@ -46,6 +46,8 @@ python3 ../loadup-framework/doc-sync-agent.py --apply
 python3 ../loadup-framework/doc-sync-agent.py --build
 ```
 
+内部实现工件归入父模块的接入与架构页。同步器仍遍历全部 POM，技术子模块可同时省略两份文档，仅缺一份会报错。指定 `--module` 时使用持有文档的父模块路径。
+
 限定单个仓库或模块时使用 `--repo` 与 `--module`，二者可重复传入；模块名接受仓库内路径或工作区路径。限定同步不删除任何页面。
 
 ```bash

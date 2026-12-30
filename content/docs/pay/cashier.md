@@ -6,14 +6,14 @@ title: "Cashier 收银台"
 
 [Pay](../) · [架构](./#architecture)
 
-聚合坐标为 `io.github.loadup-cloud:loadup-pay-cashier`。模块包括 [入口契约](../cashier-client/)、[请求编排](../cashier-service/) 和 [网页宿主](../cashier-bootstrap/)。页面源码独立在 [收银台前端](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-ui/README.md)，使用 React、Vite 和 TypeScript，构建产物随网页宿主 JAR 发布。
+聚合坐标为 `io.github.loadup-cloud:loadup-pay-cashier`。模块包括 [入口契约](#loadup-pay-cashier-client)、[请求编排](#loadup-pay-cashier-service) 和 [网页宿主](#loadup-pay-cashier-bootstrap)。页面源码独立在 [收银台前端](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-ui/README.md)，使用 React、Vite 和 TypeScript，构建产物随网页宿主 JAR 发布。
 
 ## 接入静态码
 
 1. 在 MerchantCenter 维护商户名称、简称和 HTTPS Logo，授予专用 MERCHANT_APP `cashier-static` 对该商户的 CREATE_ORDER。授权令牌仅申请 `pay:acquire:static pay:product:admit`，受众覆盖 Acquire、ProductCenter 和 MerchantCenter。
 2. 在 Admin 的「产品与销售方案」发布产品和销售方案，再到「商户管理 → 签约管理」选择已发布方案。销售方案引用 `productVersionId`，签约使用产品跨版本不变的 `productId`。开启合约参数 `checkout.staticQr.enabled`、对应渠道能力和额度发布。静态产品编号配置到 Cashier、Acquire、MerchantCenter 的 `STATIC_QR_PRODUCT_ID`。
 3. 配置部署编号、JWT、服务令牌地址及 `SERVICE_AUTH_CLIENT_SECRET`。专用创单密钥使用 `CASHIER_STATIC_CLIENT_SECRET`。微信 JSAPI 另配 `CASHIER_WECHAT_OAUTH_APP_ID` 和 `CASHIER_WECHAT_OAUTH_SECRET`，支付账号和授权 AppID 需匹配。Cashier 的 `CASHIER_PUBLIC_ORIGIN` 使用交易域名并用于固定微信 OAuth 回跳，Admin 用同一变量生成静态码入口，Acquire 的 `ACQUIRE_CHECKOUT_PAGE_URL` 使用同源 `/checkout`。
-4. 在[门店收款](../merchantcenter/#多门店收款)保存配置，打开后台生成的 `/collect?codeId=<随机编号>`。旧 merchantId 链接已移除。普通手机浏览器按合约显示支付宝、微信和云闪付 H5。桌面浏览器可选支付宝 H5 或云闪付动态二维码。支付宝和云闪付内仅展示各自 H5，微信内仅允许已授权的微信 JSAPI。银联配置见 [Payment 渠道](../payment-channel/#银联云闪付直连)。
+4. 在[门店收款](../merchantcenter/#多门店收款)保存配置，打开后台生成的 `/collect?codeId=<随机编号>`。旧 merchantId 链接已移除。普通手机浏览器按合约显示支付宝、微信和云闪付 H5。桌面浏览器可选支付宝 H5 或云闪付动态二维码。支付宝和云闪付内仅展示各自 H5，微信内仅允许已授权的微信 JSAPI。银联配置见 [Payment 渠道](../payment/#银联云闪付直连)。
 
 ## 版本与重试
 
@@ -22,6 +22,26 @@ title: "Cashier 收银台"
 ### 静态收银台建单授权
 
 具备 `pay:customer:manage` 的管理员在「收款管理 → 门店配置」查看、开通或撤销商户级建单授权。开通后 `cashier-static` 可为该商户各门店创建订单，退款权限独立管理。撤销按授权版本校验，失败后先刷新状态。
+
+## 按工件接入
+
+### loadup-pay-cashier-bootstrap
+
+[收银台](./) · [模块架构](./#loadup-pay-cashier-bootstrap-实现)
+
+坐标 `io.github.loadup-cloud:loadup-pay-cashier-bootstrap`。CashierApplication 装配无状态安全链和同源网页，local 端口 8091。页面资源来自 [收银台前端](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-ui/README.md) 的构建产物，通过 `cashier.ui.dist` 激活 `cashier-ui` profile 打包到 classpath `static/`，初期不单独部署前端容器。配置由 [宿主](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-bootstrap/src/main/resources/application.yml) 注入。入口示例为 `GET /collect?codeId=<随机编号>`。
+
+### loadup-pay-cashier-client
+
+[收银台](./) · [模块架构](./#loadup-pay-cashier-client-实现)
+
+坐标 `io.github.loadup-cloud:loadup-pay-cashier-client`。定义公开品牌与静态创单接口，不暴露商户联系方式。配置由 [宿主](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-bootstrap/src/main/resources/application.yml) 注入。入口示例为 `CollectionFacade.profile(codeId)`。
+
+### loadup-pay-cashier-service
+
+[收银台](./) · [模块架构](./#loadup-pay-cashier-service-实现)
+
+坐标 `io.github.loadup-cloud:loadup-pay-cashier-service`。使用 HttpTemplate 和分受众服务令牌。HostedCashier 处理会话代理和授权，微信网页授权在静态码创单前兑换。配置由 [宿主](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-bootstrap/src/main/resources/application.yml) 注入。入口示例为 `CollectionFacade.checkout(codeId, amountMinor, nonce, null)`。
 
 ---
 
@@ -39,3 +59,27 @@ Cashier 仅持有请求级数据。无数据库、Redis、Flyway、商户凭据�
 ### 银联云闪付
 
 桌面主扫使用 qrcode.react 在浏览器内绘制动态码，不把付款内容传给外部制码服务。手机网页通过固定的银联网关表单提交。前端同时核验动作类型、方式、截止时间与网关白名单。页面 CSP 仅允许两个银联网关表单目标。签名字段和二维码只存在当前视图，恢复通过原操作身份查询。
+
+### 工件边界与实现
+
+#### loadup-pay-cashier-bootstrap 实现
+
+[收银台架构](./#architecture) · [接入](./#loadup-pay-cashier-bootstrap)
+
+CashierApplication 装配无状态安全链和同源网页，local 端口 8091。构建产物打包到 classpath `static/`，由 Spring Boot 提供。CashierPageConfiguration 保留两个无后缀入口。CashierConfigController 仅返回公开部署编号，CollectionController 只处理收款业务。安全链限定资源的 GET 访问，Framework 响应头规则统一设置 CSP、Referrer-Policy 和缓存策略。依赖方向为 bootstrap → service → client。订单、会话和付款状态由 Acquire 维护，商户展示与生效合约归 MerchantCenter，产品目录归 ProductCenter。
+
+#### loadup-pay-cashier-client 实现
+
+[收银台架构](./#architecture) · [接入](./#loadup-pay-cashier-client)
+
+定义公开品牌与静态创单接口，不暴露商户联系方式。依赖方向为 bootstrap → service → client。订单、会话和付款状态由 Acquire 维护，商户展示与生效合约归 MerchantCenter，产品目录归 ProductCenter。
+
+#### loadup-pay-cashier-service 实现
+
+[收银台架构](./#architecture) · [接入](./#loadup-pay-cashier-service)
+
+- domain 的 WalletEnvironment 计算当前 UA 支持的支付方式。多个钱包标记同时出现时拒绝提供新付款方式。
+- app 的 HostedCashier 校验本次付款选择，调用 SessionGateway。恢复与进度查询沿用原会话和原操作，不重新申请付款身份。
+- infrastructure 的 AcquireSessions 经 RemoteContractConverter 转换命令与响应。ServletRequestContext 从受信请求构造会话头。CollectionCheckout 查询公开品牌和生效条款，使用专用凭据代创单。微信授权在创单前兑换，后续通过限时票据关联商户和付款人。
+
+静态码仅允许同源 HTTPS /checkout 返回地址。服务不维护交易数据库，合约和准入记录归 MerchantCenter，付款会话归 Acquire。
