@@ -141,6 +141,10 @@ UPMS 用户通过 Admin 的 `POST /api/admin/payment/recovery/tasks/failed` 查�
 
 Admin 以 SERVICE 身份和 `pay:admin:payment:routing:read` 调用 `POST /api/internal/v1/payment/routing-profiles/detail`，传 payeeMerchantId 和 profileRef。该权限只能读取匹配商户的已发布方案。Admin 通过独立授权的内部接口管理账户和发布方案，原渠道管理服务保留原权限。门店配置见[多门店收款](../merchantcenter/#多门店收款)。
 
+## 付款和退款的门店归属
+
+`payment_order` 保存原订单准入条款中的商户、门店和收款方案。`payment_refund_order` 通过付款 ID、原订单 ID 和商户 ID 继承付款归属。渠道账户版本仍以实际付款尝试为准。
+
 ---
 
 <a id="architecture"></a>

@@ -53,6 +53,12 @@ title: "Realtime 交易投影"
 
 订单金额状态改用 amountStatus。UNAVAILABLE 表示未取得退款汇总，OUT_OF_SYNC 表示退款金额领先已付金额，CONSISTENT 表示当前快照金额可相容。状态不代表已完成对账。
 
+## 按商户和门店查询
+
+订单、支付、退款分页支持 `payeeMerchantId` 和 `storeId` 精确匹配。`merchantKeyword`、`storeKeyword` 按名称包含或编码、ID 精确匹配，各条件取交集。商户调用仍限定在当前认证商户。示例请求体为 `{"merchantKeyword":"M001","storeKeyword":"S001","page":1,"size":20}`。
+
+返回的 `location` 包含商户和门店编码、名称、门店 ID、收款方案引用及该订单已投影的渠道账户版本 ID 列表。订单投影尚未到达时，子记录的归属信息可能暂缺。
+
 ---
 
 <a id="architecture"></a>
@@ -93,3 +99,7 @@ Acquire 在对应业务事务内登记完整快照，Payment 在付款生命周�
 ### 能力限制与待验收
 
 流级重建、查询新鲜度证明及更细粒度角色范围授权属于后续范围。进程重启投递、不同版本的乱序与原始 delivery 重放、退款主单全局身份与商户退款号冲突、并发和回滚验证参见 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-realtime/loadup-pay-realtime-service/src/test/README.md)；这些用例尚未实际构建或执行。
+
+### 门店归属
+
+订单快照提供归属，支付快照提供渠道账户版本 ID。五张交易投影表以商户和订单 ID 关联。首次写入按订单持有 PostgreSQL 事务级咨询锁，订单先到时后续子记录继承归属，订单后到时补齐先到的子记录。归属列独立于事件原文和摘要。分页在 SQL 中按归属列过滤，在同一读快照内批量读取当前页的订单归属及账户版本。
