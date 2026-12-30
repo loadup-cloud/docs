@@ -18,7 +18,7 @@ Admin BFF 根据 UPMS 用户权限受理管理命令，再通过目标受众的 
 
 启动模块为 `loadup-pay-merchantcenter-bootstrap`，默认端口 8080，`local` profile 为 8083。设置 `MERCHANTCENTER_JDBC_*`、`DEPLOYMENT_CODE`、`DEPLOYMENT_DATABASE_SCHEMA`、`JWT_ISSUER_URI` 和 `JWT_JWK_SET_URI`。Flyway 读取 MerchantCenter 业务迁移及 Framework 的 Task 和 Sequence 迁移。 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-merchantcenter/loadup-pay-merchantcenter-bootstrap/src/main/resources/application.yml) · [本地配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-merchantcenter/loadup-pay-merchantcenter-bootstrap/src/main/resources/application-local.yml)
 
-从 Pay 根目录发布可运行 `APP_ENV=dev IMAGE_TAG=pay-dev-001 python3 scripts/up.py merchantcenter`。发布后分别验证管理调用、商户委托及收款商户资格。 [发布流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
+从 Pay 根目录发布可运行 `APP_ENV=dev IMAGE_TAG=pay-dev-001 python3 scripts/up.py merchantcenter`。发布后分别验证管理调用、商户委托及收款商户资格。 [发布流程](../deploy/)
 
 ## 子模块入口
 
@@ -156,6 +156,17 @@ sequenceDiagram
 ```
 
 签约时依赖目录服务，创单时读取本地合约。准入调用超时后，Acquire 保留创单意图并按原订单恢复，详见[收单事务](../acquire/#architecture)。
+
+### 合约切换和交易版本
+
+| 时点 | 权威记录 | 下游处理 |
+| --- | --- | --- |
+| 维护销售方案 | ProductCenter 的发布版本 | 签约引用明确版本，已签约商户不会随目录编辑自动变更 |
+| 签约与切版 | MerchantCenter 合约头与修订 | 签约固定最终值，门店分配只能收窄能力，代操作仍需独立授权 |
+| 创单与重放 | MerchantCenter 准入记录、Acquire 订单快照 | 首次创单核验生效版本，已受理请求按原身份重放 |
+| 付款、退款与查询 | Payment 执行凭据、Acquire 金额和退款分配、Realtime 投影 | 售后沿用原交易证据，目录切换不修改已付金额或额度计数 |
+
+核对切版时，先保存一笔旧单的合约编号、修订和摘要。切换后分别重放原请求并创建新订单，检查旧单摘要稳定、新单使用新版本。额度请求丢失回执时按原发布身份恢复，不能手工把本地状态改为已激活。审批会签和预排期仍属于未接入能力。
 
 ### 工件边界与实现
 

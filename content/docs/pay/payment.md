@@ -31,7 +31,7 @@ Payment 拥有付款、attempt、渠道退款执行、渠道绑定和路由事�
 - 异常库存采样默认关闭，通过 `PAYMENT_RECOVERY_INVENTORY_ENABLED` 和可信租户范围显式启用。
 - `METRICS_ENABLED` 默认 false。 [指标采集](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)
 
-完整参数及默认值以 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 为准。Payment 业务迁移位于 payment-infrastructure，Task 和 Sequence 迁移由 Framework 提供。 [部署流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
+完整参数及默认值以 [应用配置](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 为准。Payment 业务迁移位于 payment-infrastructure，Task 和 Sequence 迁移由 Framework 提供。 [部署流程](../deploy/)
 
 ## 验证边界
 
@@ -148,7 +148,7 @@ Admin 以 SERVICE 身份和 `pay:admin:payment:routing:read` 调用 `POST /api/i
 
 以 `local` profile 运行 [`PaymentApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/java/io/github/loadup/payment/PaymentApplication.java)，本地端口为 `8081`。本地参数见 [application-local.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application-local.yml)。部署时按 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-payment/loadup-pay-payment-bootstrap/src/main/resources/application.yml) 提供 `PAYMENT_JDBC_URL`、数据库用户名和密码、部署代码与固定 schema。按业务启用渠道 profile，配置渠道身份材料与依赖方地址。服务使用自身数据库 schema 中的业务与任务表。
 
-打包或部署时按 [服务接入说明](./) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
+打包或部署时按 [服务接入说明](./) 选择依赖和 profile，环境发布流程见 [配置与发布](../deploy/)。
 
 #### Task 调度容量
 
@@ -335,9 +335,9 @@ flowchart TD
 
 ### 支付输入与历史数据
 
-payment_input 到期后仍用于幂等与关闭核对。仅当付款有终态证据或未受理且已封禁并持有关单证明，独立维护批次才可清除密文。redacted_at 非空时密文必须为空，此后即使时钟回拨也视作过期，禁止绑定、解密与重新生成输入。保留摘要和绑定记录。执行方式见[维护手册](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md#过期支付输入)。
+payment_input 到期后仍用于幂等与关闭核对。仅当付款有终态证据或未受理且已封禁并持有关单证明，独立维护批次才可清除密文。redacted_at 非空时密文必须为空，此后即使时钟回拨也视作过期，禁止绑定、解密与重新生成输入。保留摘要和绑定记录。执行方式见[维护手册](../sql/#过期支付输入)。
 
-UnknownRecoveryReaderImpl 按 first_unknown_at、id 分页，付款和退款分别以未决状态作为部分索引条件。PaymentCaptureReaderImpl 以渠道和账户范围选择成功窗口与最早未决提交。索引只改变访问路径，原有无收款证明和退款受理证据判断不变。参见[执行计划采集](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md#执行计划与索引)。
+UnknownRecoveryReaderImpl 按 first_unknown_at、id 分页，付款和退款分别以未决状态作为部分索引条件。PaymentCaptureReaderImpl 以渠道和账户范围选择成功窗口与最早未决提交。索引只改变访问路径，原有无收款证明和退款受理证据判断不变。参见[执行计划采集](../sql/#执行计划与索引)。
 
 ### 当前业务轮询
 

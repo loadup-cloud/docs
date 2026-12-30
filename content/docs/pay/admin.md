@@ -16,9 +16,9 @@ Pay Admin 使用一个镜像提供页面和 API。发布脚本在并列的 `load
 APP_ENV=dev IMAGE_TAG=admin-console-dev-001 python3 scripts/up.py admin
 ```
 
-首次发布先准备数据库、配置快照与 Admin 签名材料。开发库可从沙箱基础数据初始化账号、OAuth 注册和商户合约。 [配置发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md#发布) · [沙箱基础数据](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/sandbox/README.md)
+首次发布先准备数据库、配置快照与 Admin 签名材料。开发库可从沙箱基础数据初始化账号、OAuth 注册和商户合约。 [配置发布](../deploy/#发布) · [沙箱基础数据](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/sandbox/README.md)
 
-管理站点使用独立 HTTPS 域名，页面及 `/api/` 同源。OrbStack 管理域名为 `admin.k8s.orb.local`，收银台使用 `cashier.k8s.orb.local`。Spring Boot 为 `/trades` 等页面路径返回前端页面，API 保留自身的业务响应契约。 [管理域名与本地证书](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/README.md#orbstack-本地域名)
+管理站点使用独立 HTTPS 域名，页面及 `/api/` 同源。OrbStack 管理域名为 `admin.k8s.orb.local`，收银台使用 `cashier.k8s.orb.local`。Spring Boot 为 `/trades` 等页面路径返回前端页面，API 保留自身的业务响应契约。 [管理域名与本地证书](../gateway/#orbstack-本地域名)
 
 Pay 只开放匿名登录。发布脚本为前端设置 `VITE_LOADUP_PASSWORD_RESET=false`，隐藏找回密码入口并将重置页直达请求转回登录页。独立构建和本地联调时也需设置此变量。
 

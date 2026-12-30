@@ -12,7 +12,7 @@ title: "Realtime 交易投影"
 
 - 设置 `REALTIME_JDBC_URL/USERNAME/PASSWORD`、`JWT_ISSUER_URI` 和 JWKS/公钥，入站 audience 为 realtime。
 - `REALTIME_ACQUIRE_SERVICE_ID` 默认 acquire，`REALTIME_PAYMENT_SERVICE_ID` 默认 payment；生产方通过 OAuth2 SERVICE 凭证调用，不转发商户令牌。
-- 设置 `DEPLOYMENT_CODE` 与 `DEPLOYMENT_DATABASE_SCHEMA`。Flyway 读取 Realtime 业务迁移和 Framework Sequence 迁移。 [发布流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
+- 设置 `DEPLOYMENT_CODE` 与 `DEPLOYMENT_DATABASE_SCHEMA`。Flyway 读取 Realtime 业务迁移和 Framework Sequence 迁移。 [发布流程](../deploy/)
 
 | POST 路径 | 身份与权限 |
 |---|---|

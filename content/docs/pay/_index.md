@@ -6,6 +6,8 @@ title: "LoadUp Pay"
 
 面向商户和子商户的外部渠道收单平台。十个 Spring Boot 应用覆盖静态码与订单收银台、商户和产品管理、收单、付款及退款、交易查询和通用通知。运行基线为 Java 25、Spring Boot 4.2.0 与 PostgreSQL，应用间使用 Spring HTTP Service Clients。 [总体架构](./#architecture) · [根 POM](https://github.com/loadup-cloud/loadup-pay/blob/main/pom.xml)
 
+**运维手册**　[发布与回退](deploy/) · [Kubernetes 网关配置](gateway/) · [数据库初始化与巡检](sql/) · [表结构规范](sql/#architecture)
+
 ## 应用导航
 
 | 应用 | 职责 | 本地 HTTP 端口 | 文档 |
@@ -28,11 +30,11 @@ title: "LoadUp Pay"
 ## 快速开始
 
 1. 准备 Java 25、Maven Daemon 与匹配的 Framework、Modules、Testify 制品。
-2. 为除 Cashier 外的九个数据库应用创建空 PostgreSQL 数据库，指定 JDBC 配置和固定 schema；Cashier 无数据库和 Redis。开发和测试环境首次启动由 Flyway 初始化。生产先由独立账号完成迁移和运行权限核验。 [部署 SQL](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md)
+2. 为除 Cashier 外的九个数据库应用创建空 PostgreSQL 数据库，指定 JDBC 配置和固定 schema；Cashier 无数据库和 Redis。开发和测试环境首次启动由 Flyway 初始化。生产先由独立账号完成迁移和运行权限核验。 [部署 SQL](sql/)
 3. 按应用 README 配置 JWT、出站服务凭证与所需渠道、KMS 或存储参数。OAuth2 Server 的客户端注册先由运维流程或开发沙箱种子准备。 [环境配置](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md) · [支付宝沙箱](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/sandbox/README.md)
-4. 按模块 README 启动单个应用，或使用发布脚本部署到 Kubernetes。需要编译时使用 `clean`，清理生成代码和旧迁移资源。 [应用部署](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md) · [脚本](https://github.com/loadup-cloud/loadup-pay/blob/main/scripts/README.md)
+4. 按模块 README 启动单个应用，或使用发布脚本部署到 Kubernetes。需要编译时使用 `clean`，清理生成代码和旧迁移资源。 [应用部署](deploy/) · [脚本](https://github.com/loadup-cloud/loadup-pay/blob/main/scripts/README.md)
 
-公开路由、TLS 与独立管理域名见 [Gateway](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/README.md)，指标、日志、链路和看板见 [观测栈](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)。
+公开路由、TLS 与独立管理域名见 [Gateway](gateway/)，指标、日志、链路和看板见 [观测栈](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)。
 
 ## CI 与 Framework 制品
 
@@ -117,9 +119,9 @@ loadup:
 <a id="architecture"></a>
 ## 设计与实现
 
-Acquire 受理交易，Payment 执行渠道付款和退款，LimitCenter 管理额度，Realtime 提供交易投影。除无数据库和 Redis 的 Cashier 外，各应用使用独立 PostgreSQL 数据边界，内部调用使用 HTTP。 [接入与应用导航](./) · [部署架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ARCHITECTURE.md)
+Acquire 受理交易，Payment 执行渠道付款和退款，LimitCenter 管理额度，Realtime 提供交易投影。除无数据库和 Redis 的 Cashier 外，各应用使用独立 PostgreSQL 数据边界，内部调用使用 HTTP。 [接入与应用导航](./) · [部署架构](deploy/#architecture)
 
-[统一收银台设计与实施拆分](https://github.com/loadup-cloud/loadup-pay/blob/main/design/cashier/README.md) 说明按商户和产品选约、创单冻结合约版本及 Cashier 无库方案。Cashier 已作为无状态请求编排服务接入交易域名。
+[收银台选约与恢复](cashier/#architecture) 说明按商户和产品选约、创单冻结合约版本及 Cashier 无库方案。Cashier 已作为无状态请求编排服务接入交易域名。
 
 ### 应用与事实归属
 
@@ -139,7 +141,7 @@ Acquire 受理交易，Payment 执行渠道付款和退款，LimitCenter 管理�
 Admin 在自己的数据库中保存 UPMS 和审计数据，通过 BFF 调用 MerchantCenter、ProductCenter 和 OAuth2 Server。
 签约前在事务外读取产品方案。商户事实、合约写入与状态锁由 merchantcenter 负责。
 realtime 不裁定支付结果、不修改交易资金事实。渠道协议适配由 [Payment 内部渠道模块](payment/#loadup-pay-payment-channel) 提供。
-网关仅发布显式列出的公开路由，内部接口和 Actuator 不公开，具体以 [网关配置](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/README.md) 为准。
+网关仅发布显式列出的公开路由，内部接口和 Actuator 不公开，具体以 [网关配置](gateway/) 为准。
 
 ### 交易主链路与后置观察
 
@@ -296,12 +298,12 @@ Acquire 的同步 Payment 客户端 `PaymentAcceptanceHttpClient` 每次调用�
 
 ### PostgreSQL 与事务
 
-生产由迁移账号先初始化，应用仅使用独立运行账号。所有自有表必须登记生命周期，变更查询索引时同步执行计划采集和静态规则。详见[数据库操作手册](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md#生产账号与初始化)。
+生产由迁移账号先初始化，应用仅使用独立运行账号。所有自有表必须登记生命周期，变更查询索引时同步执行计划采集和静态规则。详见[数据库操作手册](sql/#生产账号与初始化)。
 
-Pay 的字段字典、状态契约、版本边界、审计列和冲突键命名见[表结构规范](https://github.com/loadup-cloud/loadup-pay/blob/main/design/table-design.md)。[部署 SQL 手册](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md)列出分库只读巡检及静态校验入口。
+Pay 的字段字典、状态契约、版本边界、审计列和冲突键命名见[表结构规范](sql/#architecture)。[部署 SQL 手册](sql/)列出分库只读巡检及静态校验入口。
 
 除 Cashier 无数据库和 Redis 外，acquire、payment、merchantcenter、productcenter、limitcenter、realtime、admin、notificationcenter 和 oauth2-server 各自使用独立数据库或隔离
-schema。各应用只读写自己拥有的表，跨域操作使用 HTTP 和可靠任务。Flyway 按应用显式选择 Pay、Framework 和 Modules 的迁移路径。多数应用直接引用 Framework 的 Task/Sequence 迁移并通过 Flyway placeholder 绑定默认表名前缀 `loadup_`。NotificationCenter 直接装配 Framework 的 Task 和 Sequence 迁移。 [部署 SQL](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/sql/README.md) · [NotificationCenter 迁移](notificationcenter/#持久化与事务)
+schema。各应用只读写自己拥有的表，跨域操作使用 HTTP 和可靠任务。Flyway 按应用显式选择 Pay、Framework 和 Modules 的迁移路径。多数应用直接引用 Framework 的 Task/Sequence 迁移并通过 Flyway placeholder 绑定默认表名前缀 `loadup_`。NotificationCenter 直接装配 Framework 的 Task 和 Sequence 迁移。 [部署 SQL](sql/) · [NotificationCenter 迁移](notificationcenter/#持久化与事务)
 共享根 `classpath:db/migration` 会递归扫描 classpath，不能用于隔离应用与依赖 JAR。只在新建的可丢弃开发库上执行初次验证，不对已有库自动执行
 Flyway clean、repair 或数据搬迁。
 
@@ -317,7 +319,7 @@ GlobalUnique 和 Task 的幂等插入使用指定业务唯一键的 `ON CONFLICT
 
 ### 平台入口与观测
 
-Gateway 以交易域名发布 Acquire、收银台和 Realtime，可为 Admin 分配独立管理域名。内部应用走 Kubernetes Service DNS，入站以 NetworkPolicy 限制来源。Alloy 在集群内采集 Actuator 指标、Kubernetes 日志与 OTLP 链路。 [网关架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/ARCHITECTURE.md) · [HTTP 入站策略](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ARCHITECTURE.md#http-入站网络策略) · [观测架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/ARCHITECTURE.md)
+Gateway 以交易域名发布 Acquire、收银台和 Realtime，可为 Admin 分配独立管理域名。内部应用走 Kubernetes Service DNS，入站以 NetworkPolicy 限制来源。Alloy 在集群内采集 Actuator 指标、Kubernetes 日志与 OTLP 链路。 [网关架构](gateway/#architecture) · [HTTP 入站策略](deploy/#http-入站网络策略) · [观测架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/ARCHITECTURE.md)
 
 ### 线程模型
 
@@ -329,7 +331,7 @@ Gateway 以交易域名发布 Acquire、收银台和 Realtime，可为 Admin 分
 
 - 启动与发布验证覆盖目标版本的空库、schema、时区、JWT/JWKS、网关 TLS、CNI、滚动排空和配置回退。
 - 金融链路验证覆盖原商户委托、付款与关单、并发围栏、额度结算、退款、未知结果恢复、渠道签名与原生 ACK、可靠投递和查询隔离。
-- 聚焦测试按模块测试 README 选择。Failsafe 在 `verify` 阶段运行 IT，可用 `-Dit.test` 指定类。实际结果随镜像和配置版本记录。 [发布验证](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md#发布验证)
+- 聚焦测试按模块测试 README 选择。Failsafe 在 `verify` 阶段运行 IT，可用 `-Dit.test` 指定类。实际结果随镜像和配置版本记录。 [发布验证](deploy/#发布验证)
 
 ### 外部制品版本
 

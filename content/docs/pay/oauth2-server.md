@@ -64,7 +64,7 @@ OAuth server 校验 `principal_type=SERVICE`、`sub=service_id=admin` 和对应�
 管理操作不自动重试。创建或轮换的响应若丢失，调用方无法判断明文凭证是否已交付；先查详情，再显式轮换并安全交付新凭证。管理 Controller 位于内部路径并使用 `@InternalApi`，返回 HTTP 200 `ServiceResult`（业务拒绝也为 HTTP 200，系统失败 5xx，认证/授权失败 401/403），Java Facade 返回 DTO 并以 `CommonException` 表达业务失败；宿主通过 `loadup.webmvc.response-headers` 为 `/api/internal/v1/oauth/clients/**` 配置 `Cache-Control: no-store`，覆盖成功、异常和鉴权失败响应。轮换立即替换单一凭证，没有宽限窗口；既有 JWT 仍有效至过期。Admin BFF 的成功、失败和拒绝请求诊断为尽力记录，不取代 OAuth 数据库中成功变更的原子审计事件。
 
 Admin 部署凭证通过 OAuth 服务库预置。管理入口拒绝创建 Admin 身份以及修改既有 Admin 注册。
-本地部署验证（2026-12-15，OrbStack dev）：`/oauth2/token` 与 `/oauth2/jwks` 在不带 `X-Tenant-Code` 时均返回 200，商户令牌含 `MERCHANT_APP`、商户 ID 与目标受众，issuer 为集群内 HTTP 地址；外部 TLS 在 Gateway 终止，详见 [网关部署](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/gateway/README.md)。
+本地部署验证（2026-12-15，OrbStack dev）：`/oauth2/token` 与 `/oauth2/jwks` 在不带 `X-Tenant-Code` 时均返回 200，商户令牌含 `MERCHANT_APP`、商户 ID 与目标受众，issuer 为集群内 HTTP 地址；外部 TLS 在 Gateway 终止，详见 [网关部署](../gateway/)。
 设计见 [ARCHITECTURE.md](./#architecture)。
 
 ---
@@ -101,4 +101,4 @@ Admin 通过只读 GET `/oauth2/jwks` 发布本地签名公钥，以便 OAuth se
 
 ### 运行入口
 
-OAuth2 Server 通过内网提供令牌签发、JWKS 和 Admin 客户端管理接口。集群 Service 监听 TCP 8080，Gateway 未声明该服务的公开路由。发布时将数据库注册与签名 KeyStore 配齐，并确认资源端信任对应 issuer/JWKS。 [配置与启动](./#启动与配置) · [部署入站策略](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ARCHITECTURE.md#http-入站网络策略)
+OAuth2 Server 通过内网提供令牌签发、JWKS 和 Admin 客户端管理接口。集群 Service 监听 TCP 8080，Gateway 未声明该服务的公开路由。发布时将数据库注册与签名 KeyStore 配齐，并确认资源端信任对应 issuer/JWKS。 [配置与启动](./#启动与配置) · [部署入站策略](../deploy/#http-入站网络策略)

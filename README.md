@@ -22,7 +22,7 @@ README 与 ARCHITECTURE 是正文来源，源仓库与本站并列放置。
 
 ## 同步工具
 
-`../loadup-framework/doc-sync-agent.py` 按 Maven reactor 发现模块，并将多个并列仓库同步到本站：
+`../tools/doc-sync-agent.py` 按 Maven reactor 发现模块，并将多个并列仓库同步到本站：
 
 | 仓库               | 站点位置                                  |
 |--------------------|-------------------------------------------|
@@ -37,22 +37,24 @@ README 与 ARCHITECTURE 是正文来源，源仓库与本站并列放置。
 
 ```bash
 # 全站只读检查；有漂移或过时页时返回非零。
-python3 ../loadup-framework/doc-sync-agent.py --check
+python3 ../tools/doc-sync-agent.py --check
 
 # 写入所有仓库的生成页并清理所属过时页。
-python3 ../loadup-framework/doc-sync-agent.py --apply
+python3 ../tools/doc-sync-agent.py --apply
 
 # 写入后构建站点。
-python3 ../loadup-framework/doc-sync-agent.py --build
+python3 ../tools/doc-sync-agent.py --build
 ```
+
+Pay 另收录 `deploy`、`deploy/gateway`、`deploy/sql` 三组运维手册，分别生成发布部署、Kubernetes 网关和数据库页面。按 `--repo loadup-pay` 可一起同步。
 
 内部实现工件归入父模块的接入与架构页。同步器仍遍历全部 POM，技术子模块可同时省略两份文档，仅缺一份会报错。指定 `--module` 时使用持有文档的父模块路径。
 
 限定单个仓库或模块时使用 `--repo` 与 `--module`，二者可重复传入；模块名接受仓库内路径或工作区路径。限定同步不删除任何页面。
 
 ```bash
-python3 ../loadup-framework/doc-sync-agent.py --repo loadup-pay --check
-python3 ../loadup-framework/doc-sync-agent.py \
+python3 ../tools/doc-sync-agent.py --repo loadup-pay --check
+python3 ../tools/doc-sync-agent.py \
   --module loadup-components/security/loadup-components-oauth-server --apply
 ```
 

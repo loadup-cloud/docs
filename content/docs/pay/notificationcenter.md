@@ -21,7 +21,7 @@ NotificationCenter 组合 LoadUp Modules 的 Gotone 和 Inbox。Gotone 按已发
 | `/api/gotone/**` | `ROLE_SUPER_ADMIN`。配置、发布、查证和运营处理。 |
 | POST `/api/inbox/{list,unread-count,read,read-all,archive}` | 已认证用户，仅访问自己的收件箱。 |
 
-部署可从 Pay 根目录运行 `APP_ENV=dev IMAGE_TAG=pay-dev-001 python3 scripts/up.py notificationcenter`。通过 `/actuator/health/readiness` 检查应用，使用站内信检查受理、投递和收件箱更新。外部渠道按实际供应商配置分别验证。 [部署流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md) · [指标采集](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)
+部署可从 Pay 根目录运行 `APP_ENV=dev IMAGE_TAG=pay-dev-001 python3 scripts/up.py notificationcenter`。通过 `/actuator/health/readiness` 检查应用，使用站内信检查受理、投递和收件箱更新。外部渠道按实际供应商配置分别验证。 [部署流程](../deploy/) · [指标采集](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md)
 
 站内信使用后台用户令牌，校验 ADMIN_INBOX_ISSUER（默认 http://admin:8080）、其 /oauth2/jwks 和 ADMIN_INBOX_AUDIENCE（默认 admin）。用户标识只取自认证上下文。
 
@@ -54,6 +54,6 @@ Flyway 从 framework/postgresql/task、framework/postgresql/sequence、modules/p
 
 ### 身份与网络
 
-入口要求已验证的 JWT。提交和查询按 SERVICE 身份及 scope 授权，查询绑定原调用服务；平台管理员按角色操作，收件箱从已认证主体取得接收人。部署标识由框架入口校验。NetworkPolicy 允许 Pay 命名空间与指定采集器访问应用端口，入口仍执行应用授权。 [部署架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/ARCHITECTURE.md#http-入站网络策略)
+入口要求已验证的 JWT。提交和查询按 SERVICE 身份及 scope 授权，查询绑定原调用服务；平台管理员按角色操作，收件箱从已认证主体取得接收人。部署标识由框架入口校验。NetworkPolicy 允许 Pay 命名空间与指定采集器访问应用端口，入口仍执行应用授权。 [部署架构](../deploy/#http-入站网络策略)
 
 [Gotone 架构](../../modules/gotone/#architecture) · [Inbox 架构](../../modules/inbox/#architecture)

@@ -20,7 +20,7 @@ title: "Acquire 收单订单"
 | `ACQUIRE_PAYMENT_RECOVERY_POLL_DELAY_SECONDS`、`ACQUIRE_ORDER_CLOSE_POLL_DELAY_SECONDS` | 付款恢复、关单续办间隔，默认 30 秒 |
 | `ACQUIRE_TASK_*` | Task 批量、重试和租约参数；轮询使用 loadup.task.poll-interval |
 
-HTTP 客户端按 merchantcenter、payment、realtime、limitcenter 和 payment-callback 命名，默认 `http://<app>:8080`，local profile 覆盖 localhost 端口；各具名客户端超时和连接池受 [HTTP 静态预算](../#http-静态预算) 校验。业务表、组件快照及任务使用本应用数据源；业务迁移只选择 `db/migration/pay/postgresql/acquire`，Task 和 Sequence 表由 Framework 组件迁移创建。[部署流程](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)
+HTTP 客户端按 merchantcenter、payment、realtime、limitcenter 和 payment-callback 命名，默认 `http://<app>:8080`，local profile 覆盖 localhost 端口；各具名客户端超时和连接池受 [HTTP 静态预算](../#http-静态预算) 校验。业务表、组件快照及任务使用本应用数据源；业务迁移只选择 `db/migration/pay/postgresql/acquire`，Task 和 Sequence 表由 Framework 组件迁移创建。[部署流程](../deploy/)
 
 ## API 与身份
 
@@ -123,7 +123,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 跨主体订单访问、跨设备会话恢复、超原窗口强行补发和无证据释放未知付款占用均受限。首次输入准备在途、地址变化恢复、目标引用发布前验证、紧急吊销与迁移和历史密钥保留仍需完善。
 
-并发多笔部分退款、其他渠道和商户通知签收仍需分别运行验收。 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-infrastructure/src/test/README.md) · [发布验证](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md#发布验证)
+并发多笔部分退款、其他渠道和商户通知签收仍需分别运行验收。 [持久化测试说明](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-infrastructure/src/test/README.md) · [发布验证](../deploy/#发布验证)
 
 ## 退款任务恢复
 
@@ -189,7 +189,7 @@ Payment 已取得退款结果但未送达 Acquire 时，按 [Payment 失败恢�
 
 以 `local` profile 运行 [`AcquireApplication`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-bootstrap/src/main/java/io/github/loadup/acquire/AcquireApplication.java)，本地端口为 `8082`。本地参数见 [application-local.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-bootstrap/src/main/resources/application-local.yml)。部署时按 [application.yml](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-acquire/loadup-pay-acquire-bootstrap/src/main/resources/application.yml) 提供 `ACQUIRE_JDBC_URL`、数据库用户名和密码、部署代码与固定 schema。需对齐 merchantcenter、payment 和 realtime 目标。签发与校验托管收银台会话所需的密钥由宿主提供。
 
-打包或部署时按 [服务接入说明](./) 选择依赖和 profile，环境发布流程见 [配置与发布](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/README.md)。
+打包或部署时按 [服务接入说明](./) 选择依赖和 profile，环境发布流程见 [配置与发布](../deploy/)。
 
 #### Task 调度容量
 
