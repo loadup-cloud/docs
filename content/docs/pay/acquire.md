@@ -28,6 +28,8 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 以下均为 POST JSON；普通 Web 业务响应使用 SuccessResponse/FailureResponse，分页使用 PageResponse。内部事件、退款执行结果和恢复运维 Controller 使用 `@InternalApi` 并返回 `ServiceResult`；普通 Web 业务 Controller 直接返回业务响应，不返回 `ResponseEntity`，Java Facade 返回 DTO 并以 `CommonException` 表达业务失败。收银台和敏感 Acquire API 的 `Cache-Control: no-store`（收银台另含 `Referrer-Policy: no-referrer`）由宿主 `loadup.webmvc.response-headers` 按实际路径配置，覆盖成功、异常和鉴权失败响应；渠道回调和托管收银台页面保留对协议响应的控制。完整 Command/Query/DTO 以 client 契约为准。
 
+本仓库入口 Gateway 使用独立回调域名只开放 POST `/api/acquire/channel-callbacks/{endpointRef}` 及其 `/refund` 路径，并使用独立商户 API 域名开放订单、付款、退款、订单关闭、会话撤销和通知查询的明确 POST 接口。商户直连 API 不经过 Cashier；运营恢复、内部 Service、通知运维唤醒接口和渠道回调不在商户 API 域名暴露。收银台通过内部 Service 接口访问。
+
 | 路径 | 权限或用途 |
 |---|---|
 | `/api/acquire/orders/{create,detail,close,extend}` | `pay:acquire:create/read/close/extend` |
@@ -89,7 +91,7 @@ AcquireActor 仅表达本地部署范围、稳定主体摘要和权限。委托 
 
 同一申请的分配逐笔执行。前一笔结果未知时，请等待渠道确认，避免另发申请。主单进入 `PARTIAL_SUCCEEDED` 或 `FAILED` 后，可用新的 `merchantRefundNo`、原订单号和 `compensatesRequestId`（上次的 `refundRequestId`）发起补偿，金额须等于上次的 `failedMinor`。例如全额 10000 分已退 4000 分，补偿金额为 6000 分。每张申请最多关联一张直接补偿单，若补偿再次失败，引用最新补偿单。普通退款省略该字段。
 
-把支付宝 `notify_url` 配到公网 `/api/acquire/channel-callbacks/{endpointRef}`。支持独立退款通知的渠道使用同一路径加 `/refund`。Acquire 通过具名 `payment-callback` 客户端转发原始通知并回传渠道 ACK，传输超时或断连返回 502 而不制造成功 ACK；后续由 Payment 的结果投递更新订单或退款单。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#退款与渠道回调授权)
+把支付宝 `notify_url` 配到独立回调域名的公网 `/api/acquire/channel-callbacks/{endpointRef}`。支持独立退款通知的渠道使用同一路径加 `/refund`。Acquire 通过具名 `payment-callback` 客户端转发原始通知并回传渠道 ACK，传输超时或断连返回 502 而不制造成功 ACK；后续由 Payment 的结果投递更新订单或退款单。 [回调配置与权限](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#退款与渠道回调授权)
 
 ## 托管收银台与通知
 
@@ -161,7 +163,7 @@ Payment 已取得退款结果但未送达 Acquire 时，按 [Payment 失败恢�
 
 收银台不提供默认签名密钥。部署前在各环境独立配置 `ACQUIRE_CHECKOUT_SECRET`，缺失时配置检查及启动失败。轮换时保留尚有有效会话的旧版本。首次收款与版本 0 的零退款汇总投递同事务登记。
 
-每个环境都需显式设置 ACQUIRE_CHECKOUT_PAGE_URL，使用对应网关的 HTTPS /checkout 地址。dev 发布校验对照本地 Gateway hostname，test 和 prod 需先创建 loadup-pay-checkout HTTPRoute，deploy.py 在发布前核对快照中的地址与路由主机。
+每个环境都需显式设置 ACQUIRE_CHECKOUT_PAGE_URL，使用对应网关的 HTTPS /checkout 地址。dev 发布校验对照本地 Gateway hostname，test 和 prod 需先创建 loadup-pay-cashier-pages HTTPRoute，deploy.py 在发布前核对快照中的地址与路由主机。
 
 商户通知使用每实例两个专用线程，同一商户在每实例最多一个在途发送。许可登记前检查路由、客户端与签名组件。同商户忙时在原窗口内延后 1 秒登记新任务，不消耗投递次数。配置故障由原任务技术重试，耗尽后在窗口内用 wake 恢复。旧接口 redeliver-refund 已替换为 redeliver，调用方与服务同步升级。
 
@@ -454,7 +456,7 @@ Flyway 从 `classpath:db/migration/pay/postgresql/acquire` 加载服务自己的
 
 仅全退订单在收款终结前提交新退款或补偿，返回 `ACQUIRE_REFUND_REQUIRES_FINAL_ORDER`。等待订单进入 `PAID` 或 `CLOSED` 且付款占用清零后，按最终实收或原失败金额提交。已受理的同号同参数请求返回已有结果。
 
-内部服务使用 `AcquireHttpService` 和 `RefundExecutionOutcomeHttpService`，以 Acquire 为令牌受众，Controller 使用 `@InternalApi` 返回 `ServiceResult`：成功和业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403。公开 `/api/acquire/refunds/create` 仍使用 Web `SuccessResponse`/`FailureResponse`。消费方 infrastructure 通过 `ServiceInvoker` 和 `RemoteErrorMapper` 白名单解包业务拒绝，认证、系统、传输或解码失败不得解释为业务结果。付款回执绑定原投递，退款回执绑定原分配和不可变执行身份。退款详情由 Realtime 提供。 [服务接入](./) · [Realtime HTTP 契约](../realtime/#loadup-pay-realtime-client-实现)
+内部服务使用 `AcquireHttpService` 和 `RefundExecutionOutcomeHttpService`，以 Acquire 为令牌受众，Controller 使用 `@InternalApi` 返回 `ServiceResult`：成功和业务拒绝 HTTP 200，系统失败 5xx，认证/授权失败 401/403。`/api/acquire/refunds/create` 仍使用 Web `SuccessResponse`/`FailureResponse`，由独立商户 API Gateway 对外提供；渠道回调使用独立回调 Gateway，两者都不经过 Cashier。消费方 infrastructure 通过 `ServiceInvoker` 和 `RemoteErrorMapper` 白名单解包业务拒绝，认证、系统、传输或解码失败不得解释为业务结果。付款回执绑定原投递，退款回执绑定原分配和不可变执行身份。退款详情由 Realtime 提供。 [服务接入](./) · [Realtime HTTP 契约](../realtime/#loadup-pay-realtime-client-实现)
 
 #### loadup-pay-acquire-domain 实现
 

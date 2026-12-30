@@ -20,7 +20,7 @@ flowchart TD
     G -->|否| I["暂停切流，检查事件与旧版本兼容性"]
 ```
 
-从 Pay 仓库根目录操作。先记录 Git 提交、目标集群、命名空间 `loadup-pay`、应用范围和上一次成功发布的镜像与配置版本。应用和 [Gateway Helm release](../gateway/) 分开发布，变更域名或回调入口时同时记录网关 revision。
+从 Pay 仓库根目录操作。先记录 Git 提交、目标集群、命名空间 `loadup-pay`、应用范围和上一次成功发布的镜像与配置版本。平台先安装共享 `loadup-envoy` GatewayClass。使用 `python3 scripts/gateway.py deploy/gateway/values-local.yaml` 离线核对四个入口与应用 NetworkPolicy。test/prod 发布 Acquire 前必须已有 `loadup-pay-cashier-pages` 路由。应用和 [Gateway Helm release](../gateway/) 分开发布，变更域名或回调入口时同时记录网关 revision。
 
 **多节点前置检查**　[工作负载模板](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/pay.yml) 使用 `imagePullPolicy: Never`。[部署脚本](https://github.com/loadup-cloud/loadup-pay/blob/main/scripts/deploy.py) 检查本地镜像，无法保证每台可调度节点都有该镜像。使用唯一标签，先确认所有候选节点的容器运行时都有相同镜像及摘要，再滚动发布。出现 `ErrImageNeverPull` 时核对 Pod 所在节点、镜像全名和运行时缓存。未建立镜像分发能力前，不应将本地发布结果作为多节点可用的依据。
 
@@ -80,7 +80,7 @@ APP_ENV=dev SKIP_BUILD=1 IMAGE_TAG=previous CONFIG_VERSION=cfg-previous SECRET_V
 
 | 内容 | 文档 |
 | --- | --- |
-| 公网交易入口、独立管理域名与 TLS | [Gateway 接入](../gateway/) · [Gateway 架构](../gateway/#architecture) |
+| 收银台、独立管理域名、商户直连 API、回调域名与 TLS | [Gateway 接入](../gateway/) · [Gateway 架构](../gateway/#architecture) |
 | 指标、日志、链路与 Grafana 看板 | [观测栈接入](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md) · [观测栈架构](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/ARCHITECTURE.md) |
 | 退款、渠道回调与权限 | [环境配置](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/config/README.md#退款与渠道回调授权) |
 
@@ -150,9 +150,9 @@ dev 全量渲染输出 Namespace、十个应用的入站 NetworkPolicy、Cashier
 | Payment | Acquire、LimitCenter、Admin |
 | Acquire | Payment、Cashier |
 | Realtime | Acquire、Payment、Admin |
-| NotificationCenter | `loadup-pay` 命名空间内的 Pod |
+| NotificationCenter | Admin（收件箱代理）。新增内部调用方时须在 CALLERS 和清单中显式授权 |
 
-Admin、Acquire、Realtime、NotificationCenter 和 Cashier 另外接受 `envoy-gateway-system` 中归属于 `loadup-pay/loadup-pay` Gateway 的 Envoy 代理。应用选择器同一条目中的 namespace 与 Pod 标签须同时匹配。变更 Gateway Namespace Mode、`mergeGateways` 或代理标签时，同步核对这些选择器。 [Gateway 架构](../gateway/#architecture)
+Cashier 与 Admin 分别只接受 `envoy-gateway-system` 中归属于 `loadup-pay/loadup-pay-cashier` 与 `loadup-pay/loadup-pay-admin` 的入口代理，内部调用与采集授权另计；Acquire 接受 `loadup-pay/loadup-pay-callback` 的回调代理与 `loadup-pay/loadup-pay-api` 的商户 API 代理。Realtime、Payment 与 NotificationCenter 不接受入口代理。应用选择器同一条目中的 namespace 与 Pod 标签须同时匹配。变更 Gateway Namespace Mode、每 Gateway 的 EnvoyProxy、`mergeGateways` 或代理标签时，同步核对这些选择器。 [Gateway 架构](../gateway/#architecture)
 
 ### Cashier 出口网络策略
 
