@@ -11,13 +11,17 @@ title: "Cashier 收银台"
 ## 接入静态码
 
 1. 在 MerchantCenter 维护商户名称、简称和 HTTPS Logo，授予专用 MERCHANT_APP `cashier-static` 对该商户的 CREATE_ORDER。授权令牌仅申请 `pay:acquire:static pay:product:admit`，受众覆盖 Acquire、ProductCenter 和 MerchantCenter。
-2. 在 Admin 的「收单合约」发布产品、套餐和销售计划。套餐引用 `productVersionId`，签约使用产品跨版本不变的 `productId`。开启合约参数 `checkout.staticQr.enabled`、对应渠道能力和额度发布。静态产品编号配置到 Cashier、Acquire、ProductCenter 的 `STATIC_QR_PRODUCT_ID`。
+2. 在 Admin 的「产品与销售方案」发布产品和销售方案，再到「商户管理 → 签约管理」选择已发布方案。销售方案引用 `productVersionId`，签约使用产品跨版本不变的 `productId`。开启合约参数 `checkout.staticQr.enabled`、对应渠道能力和额度发布。静态产品编号配置到 Cashier、Acquire、MerchantCenter 的 `STATIC_QR_PRODUCT_ID`。
 3. 配置部署编号、JWT、服务令牌地址及 `SERVICE_AUTH_CLIENT_SECRET`。专用创单密钥使用 `CASHIER_STATIC_CLIENT_SECRET`。微信 JSAPI 另配 `CASHIER_WECHAT_OAUTH_APP_ID` 和 `CASHIER_WECHAT_OAUTH_SECRET`，支付账号和授权 AppID 需匹配。Cashier 的 `CASHIER_PUBLIC_ORIGIN` 使用交易域名并用于固定微信 OAuth 回跳，Admin 用同一变量生成静态码入口，Acquire 的 `ACQUIRE_CHECKOUT_PAGE_URL` 使用同源 `/checkout`。
-4. 打开 `/collect?merchantId=M1001`。普通手机浏览器按合约显示支付宝、微信和云闪付 H5。桌面浏览器可选支付宝 H5 或云闪付动态二维码。支付宝和云闪付内仅展示各自 H5，微信内仅允许已授权的微信 JSAPI。银联配置见 [Payment 渠道](../payment-channel/#银联云闪付直连)。
+4. 在[门店收款](../merchantcenter/#多门店收款)保存配置，打开后台生成的 `/collect?codeId=<随机编号>`。旧 merchantId 链接已移除。普通手机浏览器按合约显示支付宝、微信和云闪付 H5。桌面浏览器可选支付宝 H5 或云闪付动态二维码。支付宝和云闪付内仅展示各自 H5，微信内仅允许已授权的微信 JSAPI。银联配置见 [Payment 渠道](../payment-channel/#银联云闪付直连)。
 
 ## 版本与重试
 
 页面展示的合约仅作预览。提交时使用首次准入锁定的生效版本。合约允许配置 `checkout.option.ALIPAY.H5.priority`、`checkout.option.WECHAT.JSAPI.visible`、`checkout.themeCode` 和 `checkout.singleOptionAutoLaunch`。同一随机请求标识重试保留原金额与订单。仅明确确认金额且唯一可执行选项时允许自动拉起。浏览器跳转或桥接结果不证明付款成功。
+
+### 静态收银台建单授权
+
+具备 `pay:customer:manage` 的管理员在「收款管理 → 门店配置」查看、开通或撤销商户级建单授权。开通后 `cashier-static` 可为该商户各门店创建订单，退款权限独立管理。撤销按授权版本校验，失败后先刷新状态。
 
 ---
 
@@ -26,11 +30,11 @@ title: "Cashier 收银台"
 
 [Pay 架构](../#architecture) · [收银台接入](./)
 
-Cashier 仅持有请求级数据。无数据库、Redis、Flyway、商户凭据表或支付配置副本。前端源码独立为 `loadup-pay-cashier-ui`，由 React、Vite 和 TypeScript 构建后打包进 bootstrap JAR，访问 /api/collect 和 /api/cashier。后端分别申请 MerchantCenter 品牌读取、ProductCenter 静态码预览、Acquire 会话操作三种目标服务令牌，静态创单单独使用受委托应用。
+Cashier 仅持有请求级数据。无数据库、Redis、Flyway、商户凭据表或支付配置副本。前端源码独立为 `loadup-pay-cashier-ui`，由 React、Vite 和 TypeScript 构建后打包进 bootstrap JAR，访问 /api/collect 和 /api/cashier。后端分别申请 MerchantCenter 品牌读取和静态码预览、Acquire 会话操作两种目标服务令牌，静态创单单独使用受委托应用。
 
 网关移除外部 X-Checkout 系列头。Cashier 只从原始会话、来源、客户端地址、UA 与微信授权结果构造内部头；微信票据加密携带授权商户，Acquire 按订单收款商户核对。Acquire 在内部接口同时检查服务身份和付款会话，重新校验冻结的渠道、金额和时限。禁止在日志记录 Authorization、X-Checkout-Authorization、X-Checkout-Payer、微信授权码和支付动作。
 
-首次准入按 merchantId、productId 锁头，订单内持久化合约编号、版本、代次、摘要与 v2 条款。重放优先返回原准入。旧单继续使用冻结条款，撤销会话和订单过期仍有效。恢复和进度查询不依赖本次 UA 是否能发起新付款。
+静态码只传 codeId。MerchantCenter 按固定产品解析商户与门店，微信 OAuth state 绑定该码，支付票据绑定实际商户。重试创单仍能解析停用门店的身份，首次准入检查当前状态。首次准入按 merchantId、productId 锁头，订单内持久化合约编号、版本、代次、摘要与 v2 条款。重放优先返回原准入。旧单继续使用冻结条款，撤销会话和订单过期仍有效。恢复和进度查询不依赖本次 UA 是否能发起新付款。
 
 ### 银联云闪付
 

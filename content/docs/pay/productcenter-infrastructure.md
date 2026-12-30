@@ -14,7 +14,7 @@ sidebar:
 
 ## 使用入口
 
-由启动模块组装 [`ProductPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-infrastructure/src/main/java/io/github/loadup/productcenter/infrastructure/config/ProductPersistenceConfiguration.java)、[`LimitPolicyActivationHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-infrastructure/src/main/java/io/github/loadup/productcenter/infrastructure/client/LimitPolicyActivationHttpClient.java) 等适配器。按 [服务配置](../productcenter/) 启用该应用的 Flyway 目录，设置固定 schema，并为外部调用配置地址和身份。
+由启动模块组装 [`ProductPersistenceConfiguration`](src/main/java/io/github/loadup/productcenter/infrastructure/config/ProductPersistenceConfiguration.java)、[`LimitPolicyActivationHttpClient`](src/main/java/io/github/loadup/productcenter/infrastructure/client/LimitPolicyActivationHttpClient.java) 等适配器。按 [服务配置](../productcenter/) 启用该应用的 Flyway 目录，设置固定 schema，并为外部调用配置地址和身份。
 
 [本层架构](./#architecture) · [服务接入](../productcenter/)
 
@@ -25,6 +25,6 @@ sidebar:
 
 ### 职责与运行边界
 
-[`ProductPersistenceConfiguration`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-infrastructure/src/main/java/io/github/loadup/productcenter/infrastructure/config/ProductPersistenceConfiguration.java)、[`LimitPolicyActivationHttpClient`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-infrastructure/src/main/java/io/github/loadup/productcenter/infrastructure/client/LimitPolicyActivationHttpClient.java) 属于基础设施边界。维护目录、合约、准入与策略发布事实，通过外部端口查询商户并将额度发布交给 LimitCenter。 本地持久化遵循固定 schema 和 Spring 事务，网络交互遵循应用层定义的接口及失败语义。
+[`ProductPersistenceConfiguration`](src/main/java/io/github/loadup/productcenter/infrastructure/config/ProductPersistenceConfiguration.java)、[`LimitPolicyActivationHttpClient`](src/main/java/io/github/loadup/productcenter/infrastructure/client/LimitPolicyActivationHttpClient.java) 属于基础设施边界。维护目录、合约、准入与策略发布事实，通过外部端口查询商户并将额度发布交给 LimitCenter。 本地持久化遵循固定 schema 和 Spring 事务，网络交互遵循应用层定义的接口及失败语义。
 
 [本层接入](./) · [服务整体设计](../productcenter/#architecture)

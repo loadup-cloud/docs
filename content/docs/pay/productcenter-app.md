@@ -14,7 +14,7 @@ sidebar:
 
 ## 使用入口
 
-查阅 [`OrderAdmissionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/OrderAdmissionService.java)、[`PolicyPublicationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/PolicyPublicationService.java) 对应的业务接口。接入实现时由服务启动配置提供领域、持久化、身份及必要的远端端口。
+查阅 [`OrderAdmissionService`](src/main/java/io/github/loadup/productcenter/app/service/OrderAdmissionService.java)、[`PolicyPublicationService`](src/main/java/io/github/loadup/productcenter/app/service/PolicyPublicationService.java) 对应的业务接口。接入实现时由服务启动配置提供领域、持久化、身份及必要的远端端口。
 
 [本层架构](./#architecture) · [服务接入](../productcenter/)
 
@@ -25,6 +25,6 @@ sidebar:
 
 ### 职责与运行边界
 
-[`OrderAdmissionService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/OrderAdmissionService.java)、[`PolicyPublicationService`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-app/src/main/java/io/github/loadup/productcenter/app/service/PolicyPublicationService.java) 组合领域规则和 Gateway。在应用层组合目录、收款方资格、合约与额度策略，计算准入结果。初始额度发布复用持久化任务和原发布身份。 HTTP 报文与具体 JDBC 适配分别由外层模块处理。
+[`OrderAdmissionService`](src/main/java/io/github/loadup/productcenter/app/service/OrderAdmissionService.java)、[`PolicyPublicationService`](src/main/java/io/github/loadup/productcenter/app/service/PolicyPublicationService.java) 组合领域规则和 Gateway。在应用层组合目录、收款方资格、合约与额度策略，计算准入结果。初始额度发布复用持久化任务和原发布身份。 HTTP 报文与具体 JDBC 适配分别由外层模块处理。
 
 [本层接入](./) · [服务整体设计](../productcenter/#architecture)

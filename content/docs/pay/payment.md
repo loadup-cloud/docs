@@ -139,6 +139,8 @@ UPMS 用户通过 Admin 的 `POST /api/admin/payment/recovery/tasks/failed` 查�
 
 子退款查询和 refund 库存以首次提交时间为计时起点，沿用 firstUnknownAt 游标。正常轮询不重置等待时间。升级仅提示核对，资金占用仍由终态证据决定。失败任务仅统计当前未完成代次及非终态业务，缺失订单或游标、非终态业务游标异常完成单独计入 integrity。
 
+Admin 以 SERVICE 身份和 `pay:admin:payment:routing:read` 调用 `POST /api/internal/v1/payment/routing-profiles/detail`，传 payeeMerchantId 和 profileRef。该权限只能读取匹配商户的已发布方案。Admin 通过独立授权的内部接口管理账户和发布方案，原渠道管理服务保留原权限。门店配置见[多门店收款](../merchantcenter/#多门店收款)。
+
 ---
 
 <a id="architecture"></a>
@@ -386,3 +388,5 @@ Y3。Y3 失败后的原任务优先应用旧确认，避免把随后模糊的 CL
 付款结果查询和金融事件共用收款时间校验。Payment 在原付款锁内读取成功尝试和渠道交易凭据，核对身份、金额和终态证据 ID。凭据缺失或不一致时拒绝返回成功结果。 [内部执行契约](../payment-client/#architecture) · [Acquire 退款账务](../acquire/#退款业务与余额)
 
 微信退款查单 CLOSED 在等待通知期间独立保存经校验的受理时间。历史缺失记录可通过原退款恢复任务再次查单补齐，记录仍保持 UNKNOWN，直到关闭双证据齐全。已阻断的对账采集需用新的请求键重新采集。
+
+内部 merchant-routing 接口复用渠道绑定和路由发布服务。Admin 服务令牌按 binding 的 read、publish、suspend、revoke 及 routing 的 read、publish 分别授权。账户列表按商户及绑定编码关联当前版本，只投影路由元数据。发布按有序规则锁定并检查同商户的有效绑定，新版本不会改写历史方案。

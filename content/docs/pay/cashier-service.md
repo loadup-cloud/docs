@@ -8,7 +8,7 @@ sidebar:
 
 [收银台](../cashier/) · [模块架构](./#architecture)
 
-坐标 `io.github.loadup-cloud:loadup-pay-cashier-service`。使用 HttpTemplate 和分受众服务令牌。HostedCashier 处理会话代理和授权，微信网页授权在静态码创单前兑换。配置由 [宿主](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-bootstrap/src/main/resources/application.yml) 注入。入口示例为 `CollectionFacade.checkout(merchantId, amountMinor, nonce, null)`。
+坐标 `io.github.loadup-cloud:loadup-pay-cashier-service`。使用 HttpTemplate 和分受众服务令牌。HostedCashier 处理会话代理和授权，微信网页授权在静态码创单前兑换。配置由 [宿主](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-cashier/loadup-pay-cashier-bootstrap/src/main/resources/application.yml) 注入。入口示例为 `CollectionFacade.checkout(codeId, amountMinor, nonce, null)`。
 
 ---
 
@@ -21,4 +21,4 @@ sidebar:
 - app 的 HostedCashier 校验本次付款选择，调用 SessionGateway。恢复与进度查询沿用原会话和原操作，不重新申请付款身份。
 - infrastructure 的 AcquireSessions 经 RemoteContractConverter 转换命令与响应。ServletRequestContext 从受信请求构造会话头。CollectionCheckout 查询公开品牌和生效条款，使用专用凭据代创单。微信授权在创单前兑换，后续通过限时票据关联商户和付款人。
 
-静态码仅允许同源 HTTPS /checkout 返回地址。服务不维护交易数据库，合约和准入记录归 ProductCenter，付款会话归 Acquire。
+静态码仅允许同源 HTTPS /checkout 返回地址。服务不维护交易数据库，合约和准入记录归 MerchantCenter，付款会话归 Acquire。

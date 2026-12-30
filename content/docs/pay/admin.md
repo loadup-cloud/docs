@@ -62,7 +62,7 @@ Admin 代理 merchantcenter 和 productcenter 的管理服务。目标服务验�
 - `/api/merchantmng/product/**`：目录详情及商户合约预览、签署、查询和状态管理。
 - `/api/productmng/**`：目录版本、商户合约和额度策略发布管理。
 
-Admin 不持有这些领域的权威数据；商户数据归 merchantcenter，产品目录、商业合约和额度策略发布归 productcenter。
+Admin 不持有这些领域的权威数据；商户主档、商业合约和额度策略发布归 merchantcenter，产品目录归 productcenter。
 
 ## 交易查询
 
@@ -97,6 +97,32 @@ HTTP 默认 8080。运行需设置 `ADMIN_JDBC_URL`、`ADMIN_JDBC_USERNAME`、`A
 `UpmsAssemblyTest` 检查 UPMS 自动配置候选发现及 persistence/app/web/authserver 的组合 Bean 注册；测试夹具使用模拟 JDBC/Mapper，并关闭该夹具的协议端点。因此它只证明装配，不证明真实登录、生产安全链、数据库迁移或完整 Admin 启动通过。现有 AuthServer 登录/权限测试和 Admin Controller 测试仍在仓库中。本次文档整理未运行构建或测试。
 
 组件边界、数据库所有权及应用间 HTTP 规则见 [Pay 总体架构](../#architecture)；Admin BFF、UPMS 和密钥职责见 [Admin 架构](./#architecture)。
+
+## 渠道商户账户与方案
+
+在「收款管理」查询商户，打开「渠道账户与收款方案」。账户管理使用 merchant:binding:manage，方案发布使用 merchant:routing:publish，查询使用 merchant:read，分配使用 merchant:write。现有环境须登记新增 UPMS 权限、给角色授权并刷新登录，另按 application.yml 更新 admin.default.payment 的 OAuth scopes。前端和后端须同步发布。
+
+管理 API 前缀为 `/api/merchantmng/collections`。accounts、references 传 payeeMerchantId 和可选 after，每次最多 50 项。publishAccount 复用 Payment 的类型化账户命令，suspendAccount、revokeAccount 使用绑定编码和 expectedVersion。publishProfile 传 payeeMerchantId、name、32 位小写十六进制 requestKey 和有序 rules。下面是一条方案发布请求。
+
+```json
+{"payeeMerchantId":"M1","name":"上海直营","requestKey":"0123456789abcdef0123456789abcdef","rules":[{"bindingCode":"WX_SH","channel":"WECHAT","accessMode":"DIRECT","method":"H5"}]}
+```
+
+先在 Payment 准备实际签名凭证、渠道参数与对应回调配置。账户发布只保存资源引用，不能证明渠道联网正常。
+
+## 业务菜单
+
+| 菜单 | 路由 | 操作 |
+|---|---|---|
+| 商户管理 | `/merchants` | 商户查询、创建、资料维护、停启、签约和合约版本管理 |
+| 产品与销售方案 | `/products` | 产品信息、销售方案、条件组和条件库的维护与发布 |
+| 收款管理 | `/collections` | 渠道商户账户、收款方案、门店分配与静态码 |
+
+商户管理与收款管理默认分页展示商户。名称、简称、省份、城市支持部分匹配，商户 ID、编码、类型、行业、国家代码和状态精确匹配。多个条件同时生效。签约从已发布销售方案中选择，产品维护使用独立入口。
+
+### 静态收银台建单授权
+
+具备 `pay:customer:manage` 的管理员在「收款管理 → 门店配置」查看、开通或撤销商户级建单授权。开通后 `cashier-static` 可为该商户各门店创建订单，退款权限独立管理。撤销按授权版本校验，失败后先刷新状态。
 
 ---
 
@@ -170,3 +196,7 @@ sequenceDiagram
 2026-12-16 在本地 OrbStack `loadup-pay` 经 Gateway `https://admin.k8s.orb.local`（解析到 Gateway 地址并校验本地 CA）实测：页面与 `/api` 可达；未携带令牌调用 `POST /api/trades/orders` 返回业务码 `UNAUTHENTICATED`；以沙箱管理员登录 `/api/auth/login` 获取 UPMS 令牌后同一请求返回 `SUCCESS` 及 Realtime 交易投影分页数据，验证了 Admin 登录令牌、动作权限、Service Auth 与当时经 Gateway 调用 Realtime 的 BFF 链路。当前交易查询已改为 Admin 经内部 Service 接口直接调用 Realtime，上线前需重新验收该链路。该验证为单节点本地 dev 环境，不代表多节点、连接峰值或生产证书与通知配置已验证。
 
 总体服务所有权、HTTP 客户端约束和验收定义见 [Pay 总体架构](../#architecture)。
+
+Admin 通过 MerchantCenter 校验发布目标商户，通过 Payment 管理账户生命周期和发布方案。账户身份及凭证引用只写入 Payment，查询仅返回编码、渠道、模式、方式、版本、优先级和状态。方案发布使用名称和请求键生成固定引用，同一请求重放保持一致。已发布引用下拉列表按商户隔离，分配时仍服务端核对归属并获取实际规则。
+
+UPMS 菜单权限 menu:merchants、menu:products、menu:collections 分别控制 /merchants、/products、/collections。客户端菜单和直接访问均按路径校验授权。操作权限由 BFF 逐接口检查。已有环境需要替换旧菜单、给角色重新分配菜单和操作权限，再重新登录。签约管理读取销售方案需 contract:catalog:read，门店配置读取产品合约需 contract:merchant:read。

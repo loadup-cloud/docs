@@ -14,7 +14,7 @@ sidebar:
 
 ## 使用入口
 
-宿主按自己的安全链装配此工件。[`OrderAdmissionController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/OrderAdmissionController.java)、[`ContractController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/ContractController.java) 是典型入口，路由包含 `/api/internal/v1/productcenter`。按交易与管理用途划分接口。保留原商户或管理操作者身份，目标服务执行验证与授权。
+宿主按自己的安全链装配此工件。[`OrderAdmissionController`](src/main/java/io/github/loadup/productcenter/adapter/web/OrderAdmissionController.java)、[`ContractController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/ContractController.java) 是典型入口，路由包含 `/api/internal/v1/productcenter`。按交易与管理用途划分接口。保留原商户或管理操作者身份，目标服务执行验证与授权。
 
 [本层架构](./#architecture) · [服务接入](../productcenter/)
 
@@ -25,6 +25,6 @@ sidebar:
 
 ### 职责与运行边界
 
-[`OrderAdmissionController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/OrderAdmissionController.java)、[`ContractController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/ContractController.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。按交易与管理用途划分接口。保留原商户或管理操作者身份，目标服务执行验证与授权。 业务状态与本地事务由应用服务维护。
+[`OrderAdmissionController`](src/main/java/io/github/loadup/productcenter/adapter/web/OrderAdmissionController.java)、[`ContractController`](https://github.com/loadup-cloud/loadup-pay/blob/main/loadup-pay-productcenter/loadup-pay-productcenter-adapter/src/main/java/io/github/loadup/productcenter/adapter/web/ContractController.java) 将 HTTP 请求、可信身份和成功或失败报文映射到应用契约。按交易与管理用途划分接口。保留原商户或管理操作者身份，目标服务执行验证与授权。 业务状态与本地事务由应用服务维护。
 
 [本层接入](./) · [服务整体设计](../productcenter/#architecture)
