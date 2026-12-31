@@ -418,3 +418,7 @@ HttpClientDefaults.bind(environment, modulePrefix, targetApplication, Settings.c
 service-id 默认调用方 spring.application.name，audience 默认目标应用，token-file 默认 /var/run/loadup/secrets/<目标应用>.jwt。
 多目标调用须分别指定 audience/token-file，避免把共享目标配置误用于另一服务。helper 不读/缓存 token、不设置全局认证头；
 调用方仍逐次验证并读取凭证。旧 RPC 配置前缀不在此 helper 中提供兼容别名。
+
+### 跨线程 Trace
+
+HttpExchangeDeadline 在创建虚拟线程前捕获 Micrometer Observation 和 tracing 上下文，在 FutureTask 内恢复并关闭。RestClient 在该父上下文下创建客户端 Span、注入 W3C traceparent。线程超时取消和正常返回均退出作用域。不会把调用线程的认证状态、完整 MDC 或摘要对象传给工作线程。

@@ -189,6 +189,8 @@ BasicProcessor.process。
 
 Local 和 PowerJob 经过 SchedulerTemplate.trigger 时写 scheduler/scheduler-digest.log，包含 taskName、provider、executionId 和耗时。同 JVM 重叠触发记 SKIPPED / OVERLAP_SKIPPED。原生 BasicProcessor 由 PowerJobProcessorAdvisor 记录 PROCESS，跳过 SchedulerTemplate 的桥接处理器以免重复。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
 
+调度入口用共享 ObservationRegistry 创建 `loadup.scheduler.execute`，接入 Observability 后每次触发都开启新 Trace，有上游 Span 时通过 Span Link 关联。启动扫描的调度 Trace 与被扫描任务的原始提交 Trace 各自独立。
+
 ---
 
 <a id="architecture"></a>

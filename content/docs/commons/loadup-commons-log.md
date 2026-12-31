@@ -119,3 +119,5 @@ Spring Boot Micrometer Tracing 为当前追踪写入标准 MDC 键，日志格�
 advisor、计时和调用摘要；DigestLog 使用 SLF4J 键值事件，默认只记录元数据，显式白名单可选择入参与响应的标量字段。代理拦截与异步完成语义见 [Observability 接入](../../components/observability/)。
 
 [日志使用方式](./) · [Runtime 架构](../../components/runtime/#architecture)
+
+DigestLog 仅对显式选取的 orderId、paymentId 标量建立有界 MDC 作用域，嵌套调用完成后恢复原值。业务字段不能改变 Micrometer 的 TraceId 和 SpanId。仅向紧邻的 Web 访问摘要补充业务标识，不将可变摘要对象传播到其他线程。
