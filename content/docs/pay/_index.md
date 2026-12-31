@@ -116,6 +116,10 @@ loadup:
 
 持久化入口使用 Spring Data JDBC 或业务 SQL。普通 Spring Data JDBC 聚合 CRUD 复用 Framework 自动审计；交易手写 SQL、条件更新和业务时间字段显式维护。MapStruct 处理器版本通过 Framework BOM 管理。
 
+## 组件日志
+
+应用共用 `classpath:logging/loadup-logback-spring.xml`，本机默认目录 `./logs/<应用名>`，Pod 内使用 `/var/log/loadup`。组件、摘要、链路和故障查询见[日志排查](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/README.md#排查-pay-调用)。
+
 ---
 
 <a id="architecture"></a>
@@ -352,3 +356,7 @@ Pay parent 只导入本仓库同版本的 Pay BOM 和内部测试所需的 Testi
 ### 托管收银台
 
 交易域名将收款码和收银台转交 [Cashier](cashier/#architecture)。MerchantCenter 管主档和授权，按商户与稳定产品锁定合约头、生成准入结果，Acquire 持有订单快照与会话，Payment 执行原订单的支付条款。Cashier 无数据库。
+
+### 组件日志边界
+
+Pay 的 Facade 只声明获准记录的标量，渠道门面通过 `@ServiceDigest(component = "channel")` 归类。订单创建、支付发起、受理和尝试用 orderId 或 paymentId 关联，渠道查单和关闭可记录 kind。调用成功与资金终态分别判断。密钥、付款码、渠道原始报文和凭证不进入摘要。[采集与保留](https://github.com/loadup-cloud/loadup-pay/blob/main/deploy/observability/ARCHITECTURE.md)

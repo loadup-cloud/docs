@@ -144,6 +144,10 @@ mvnd clean verify -pl :loadup-components-database \
 
 [数据库架构](./#architecture)
 
+## 组件日志
+
+宿主启用 Observability 后，Spring 代理 JdbcTemplate 的慢操作写入 database/slow-sql.log，默认阈值 500ms，包含连接获取及结果处理，不采集 SQL 和绑定值。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
+
 ---
 
 <a id="architecture"></a>

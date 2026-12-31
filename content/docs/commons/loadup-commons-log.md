@@ -74,18 +74,7 @@ LogUtil.info(ContactService.class, "Contact mobile={}", Masking.mask(mobile, Mas
 
 ## 结构化日志
 
-采用 Spring Boot 标准编码器配置：
-
-```yaml
-logging:
-  structured:
-    format:
-      console: ecs
-      file: ecs
-```
-
-消费工程按需启用。启动器的 `json` profile 使用同样配置；默认使用统一文本格式。该组件不打包 Logback XML 或创建独立日志后端。文件输出仍需配置
-`logging.file.name` 或 `logging.file.path`，本组件不会自动创建文件。应用自定义 `logging.config` 时须自行保持日志字段和编码器契约。
+Pay 和 Boot 使用 Observability 提供的 Logback XML。普通日志继续使用 LogUtil。组件执行摘要使用 `try (var log = DigestLog.open(MyWorker.class, "task", "HANDLE"))`，在作用域中用 `DigestLog.response("processed", count)` 补充安全标量，完成后调用 `log.success()` 或 `log.result(outcome, code)`。没有显式结果时按系统失败记录。嵌套执行退出后恢复外层字段，不向线程池自动传播。
 
 ## Service 摘要标记
 
@@ -101,9 +90,7 @@ public class OrderService {
 }
 ```
 
-消费应用引入 `loadup-components-observability` 后启用执行逻辑：使用 Guava Stopwatch 和 LogUtil
-记录方法、结果码、耗时及异常类型，traceId/spanId 复用 MDC。入参、返回值和异常消息不进入摘要。commons-log 自身不创建 AOP 代理或引入
-Guava；关闭配置、代理及异步边界见 [Observability 接入手册](../../components/observability/#service-摘要日志)。
+默认只记录元数据。可在方法上设置 `@ServiceDigest(request = {"p0.orderId"}, response = {"state"})`。接口命名、选择器、脱敏与异步边界见 [Observability 接入手册](../../components/observability/#service-摘要日志)。
 
 Spring Boot 配置属性、EnvironmentPostProcessor 和自动配置已迁至 `loadup-components-runtime`，仅引入 commons-log 不触发装配。
 
@@ -129,6 +116,6 @@ Runtime 中的 `LoadupLogEnvironmentPostProcessor` 为 console/file 添加最低
 Spring Boot Micrometer Tracing 为当前追踪写入标准 MDC 键，日志格式读取这些值。业务日志的 trace 和 span 生命周期由追踪组件负责。
 
 `@ServiceDigest` 是可用于类、方法和组合注解的运行期标记。Observability 负责注册
-advisor、计时和调用摘要；摘要契约仅记录调用状态等元数据，参数和返回值留在业务代码。代理拦截与异步完成语义见 [Observability 接入](../../components/observability/)。
+advisor、计时和调用摘要；DigestLog 使用 SLF4J 键值事件，默认只记录元数据，显式白名单可选择入参与响应的标量字段。代理拦截与异步完成语义见 [Observability 接入](../../components/observability/)。
 
 [日志使用方式](./) · [Runtime 架构](../../components/runtime/#architecture)

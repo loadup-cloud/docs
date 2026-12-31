@@ -282,6 +282,10 @@ service-id 默认调用方 spring.application.name，audience 默认目标应用
 多目标调用须分别指定 audience/token-file，避免把共享目标配置误用于另一服务。helper 不读/缓存 token、不设置全局认证头；
 调用方仍逐次验证并读取凭证。旧 RPC 配置前缀不在此 helper 中提供兼容别名。
 
+## 组件日志
+
+HttpTemplate 的服务代理和直接调用分别在调用边界写 http/http-digest.log。仅记录客户端、操作、耗时和可用状态码，禁止请求头和原始报文。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
+
 ---
 
 <a id="architecture"></a>

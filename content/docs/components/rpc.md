@@ -191,6 +191,10 @@ Dubbo 3.3.6 面向 Spring Boot 2.7/3.x 发布，本仓库运行在 Spring Boot 4
 为显式使用 Protobuf IDL 的集成方提供 RpcScalarMapper 标量转换；不创建 RPC 客户端、注册中心或 Web 服务。
 默认 HTTP 调用和已迁移的 Pay 不需要本模块；仅在 IDL mapper 需要时直接依赖。
 
+## 组件日志
+
+Dubbo 提供端身份过滤器记录 rpc/rpc-digest.log，覆盖同步返回和异常，不等待异步完成，不采集认证附件。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
+
 ---
 
 <a id="architecture"></a>

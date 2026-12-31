@@ -185,6 +185,10 @@ BasicProcessor.process。
 
 单测使用模拟 Client 覆盖任务新增、同 ID 更新、移除停用、分派和原生 Processor 观测。真实 Server 的通信、触发精度和多副本部署需在对应环境验收。
 
+## 组件日志
+
+Local 和 PowerJob 经过 SchedulerTemplate.trigger 时写 scheduler/scheduler-digest.log，包含 taskName、provider、executionId 和耗时。同 JVM 重叠触发记 SKIPPED / OVERLAP_SKIPPED。原生 BasicProcessor 由 PowerJobProcessorAdvisor 记录 PROCESS，跳过 SchedulerTemplate 的桥接处理器以免重复。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
+
 ---
 
 <a id="architecture"></a>
