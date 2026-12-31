@@ -7,7 +7,7 @@ title: "LoadUp Boot"
 `loadup-boot` 是独立的 Spring Boot 4.2.1 应用，使用 Java 25。它通过 Modules BOM 对齐 Framework 版本，装配
 UPMS、审计、字典、文件、动态表单、审批、Gotone、Inbox 和导入导出的 Web 入口。可执行 JAR 包含运行依赖，业务实现仍归各模块维护。
 
-[宿主架构](./#architecture) · [管理端启动](https://github.com/loadup-cloud/loadup-admin/blob/main/README.md)
+[宿主架构](./#architecture) · 普通版前端位于 `loadup-boot-admin-ui/`，启动步骤见该目录 README。
 
 ## 本地启动
 
@@ -159,6 +159,8 @@ AWS 凭据可使用 SDK 默认凭据链。Boot 的 Scheduler 会自动运行 `fi
 ## 设计与实现
 
 ### 宿主职责
+
+普通版前端在 `loadup-boot-admin-ui` 独立运行和构建，通过同级 loadup-admin 仓库复用公共包。工作台、设备领用与通知管理由 Boot 前端装配，后端继续负责接口授权。
 
 `LoadUpBootApplication` 是可执行 Spring Boot 应用。POM 以 Modules BOM 对齐框架和业务工件，通过各模块的自动配置装配 UPMS、审计、字典、文件、动态表单、审批、Gotone、Inbox 和 Transfer。模块各自维护 Facade、表和迁移。Boot 提供应用配置、安全装配、本地示例与公共基础设施。
 
