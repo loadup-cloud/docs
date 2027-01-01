@@ -133,7 +133,7 @@ return asyncResult.execute(options, PaymentResultDTO.class, key -> {
 ```
 
 消费者需要可靠回传结果时，可将结果事件与业务变更一起写入其 Task，再通过 MQ 发送。现有 Task 的完成状态表示本地处理器完成，不自动等同于最终
-MQ 消费成功。业务数据库是最终状态来源，Redis 协调结果不能替代订单表。
+MQ 消费成功。回传状态以 Provider 的完成结果为准，完成计数器写入失败不改变返回值。业务数据库是最终状态来源，Redis 协调结果不能替代订单表。
 
 ## 观测与验证
 

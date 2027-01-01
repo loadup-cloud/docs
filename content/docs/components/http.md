@@ -284,7 +284,7 @@ service-id 默认调用方 spring.application.name，audience 默认目标应用
 
 ## 组件日志
 
-HttpTemplate 的服务代理和直接调用分别在调用边界写 http/http-digest.log。仅记录客户端、操作、耗时和可用状态码，禁止请求头和原始报文。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
+HttpTemplate 的服务代理和直接调用分别在调用边界写 http/http-digest.log。创建代理不产生调用摘要。收到响应后保留可用状态码，类型化调用计时覆盖解码，HTTP 200 解码失败仍记为失败。指标写入异常不改变调用结果。禁止请求头和原始报文。 目录、阈值及归档见 [Observability](../observability/#组件日志)。
 
 ---
 

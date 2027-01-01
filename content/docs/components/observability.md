@@ -154,7 +154,7 @@ public interface PaymentFacade {
 
 上例省略公共字段。方法别名优先于类或接口配置，默认取接口或实现类短名并去掉 Facade、Service、Impl 后缀。重载方法可指定不同 operation。方法上的注解替换类型级字段清单。参数名需要编译保留参数信息，也可以用 p0、p1。响应从返回对象起读。只支持公开 Record 访问器、具有同名后备字段的 Bean getter 和标量值，不执行表达式。每段检查敏感名称和 `@DiagnosticHidden`。缺失、禁止或读取失败的字段省略，不回退到整个对象。仅选择无副作用、无需延迟加载的属性。
 
-成功和 CommonException 分别记 INFO 的 SUCCESS、BIZ_FAILURE，其他抛出记 ERROR 的 SYS_FAILURE。失败包含异常短名，摘要不附异常消息或堆栈。调用成功不代表支付已完成。每侧最多 20 项，路径最多 5 段，字符串最多 256 字符；摘要超 8 KiB 时丢弃业务字段并标记 truncated。
+成功记 INFO 的 SUCCESS。CommonException 的业务拒绝记 INFO 的 BIZ_FAILURE，TechnicalResultCode、SYS_ERROR 和其他未分类异常记 ERROR 的 SYS_FAILURE。失败包含异常短名，摘要不附异常消息或堆栈。调用成功不代表支付已完成。每侧最多 20 项，路径最多 5 段，字符串最多 256 字符；摘要超 8 KiB 时丢弃业务字段并标记 truncated。
 
 默认启用注解支持，可整体关闭：
 
@@ -206,7 +206,7 @@ Logback 按需创建组件文件，按天及大小切割，归档到 `archive/<�
 
 ## 按请求追踪
 
-日志检索以 `traceId` 为主。同一次 HTTP 请求从入口、出站调用到响应头保持同一 TraceId，SpanId 随执行边界改变。Task 每次执行和重试都新建 Trace，通过 Span Link 链接 W3C 上下文中的发布 Span。Scheduler 每次触发新建 Trace，有触发方 Span 时添加链接。独立的轮询请求、回调或再次提交各自建立 Trace；不要把订单号、任务 ID 作为 TraceId。业务摘要选择的 orderId 和 paymentId 同时出现在顶层，局部作用域退出后恢复原值。
+日志检索以 `traceId` 为主。同一次 HTTP 请求从入口、出站调用到响应头保持同一 TraceId，SpanId 随执行边界改变。Task 每次执行和重试都新建 Trace，通过 Span Link 链接 W3C 上下文中的发布 Span。Scheduler 每次触发新建 Trace，有触发方 Span 时添加链接。独立的轮询请求、回调或再次提交各自建立 Trace；不要把订单号、任务 ID 作为 TraceId。业务摘要选择的 orderId 和 paymentId 同时出现在顶层，局部作用域退出后恢复原值。Web 访问摘要仅继承一致的一组业务 ID，同一请求内多个服务给出不同组合时省略继承字段。渠道摘要通过 `@ServiceDigest(component = "channel")` 显式选择路由。
 
 ---
 

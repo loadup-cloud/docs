@@ -67,7 +67,7 @@ public void createOrder(OrderCreateCommand command) {
 
 主要入口文件：
 
-- [ `AuthorizationAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-authorization/src/main/java/io/github/loadup/components/authorization/config/AuthorizationAutoConfiguration.java)
+- [ `AuthorizationAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-authorization/src/main/java/io/github/loadup/components/authorization/autoconfigure/AuthorizationAutoConfiguration.java)
 
 ### 分层与调用路径
 
@@ -77,7 +77,7 @@ SecurityContext → Spring 方法安全拦截器 → @PreAuthorize / @Secured �
 
 ### 装配规则
 
-- [ `AuthorizationAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-authorization/src/main/java/io/github/loadup/components/authorization/config/AuthorizationAutoConfiguration.java)
+- [ `AuthorizationAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/security/loadup-components-authorization/src/main/java/io/github/loadup/components/authorization/autoconfigure/AuthorizationAutoConfiguration.java)
   是自动配置入口。
     -
     `@ConditionalOnProperty( prefix = "loadup.security.method-security", name = "enabled", havingValue = "true", matchIfMissing = true)`

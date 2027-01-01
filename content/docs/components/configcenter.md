@@ -59,7 +59,7 @@ public class FeatureFlags {
 | `setConfig(key, value)`、`removeConfig(key)` | 返回 `false`，写入和删除通过 XXL-Conf 管理台 | SDK 按文档 CAS 发布 | 配置 Portal 凭证后编辑并发布 namespace |
 | `addListener(key, consumer)`、`@DynamicConfig` | OpenAPI 长轮询与查值 | SDK 文档监听 | SDK namespace 监听 |
 
-`setConfig` 或 `removeConfig` 返回 `true` 表示后端已接受操作。Nacos 和 Apollo 在 SDK 收到更新后刷新读取和监听。程序化监听只接收变更，配置删除时收到 `null`。`removeListener(key)` 仅移除当前 Template 登记的程序化监听。
+`setConfig` 或 `removeConfig` 返回 `true` 表示后端已接受操作。Nacos 和 Apollo 在 SDK 收到更新后刷新读取和监听。程序化监听只接收变更，配置删除时收到 `null`。`removeListener(key)` 仅移除当前 Template 登记的程序化监听。取消时逐个尝试，失败后抛出首个异常，再次移除同一键时仅重试失败的订阅。
 
 ## 迁移原 Local binder
 

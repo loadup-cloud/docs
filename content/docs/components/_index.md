@@ -137,7 +137,7 @@ Payment Channel 由 Pay 提供。两者通过各自 BOM 发布。
 JaCoCo 配置仅排除指定的 APT/MapStruct 输出。
 
 内部 `loadup-coverage` POM 由 `component-coverage` profile 加入 reactor，通过依赖确保在全部组件和兄弟测试模块之后执行。运行时
-jar 使用 compile scope（代码与数据均聚合）；测试模块使用 test scope（仅数据）。Enforcer 在 `post-integration-test` 检查预期
+jar 使用 compile scope（代码与数据均聚合）；测试模块使用 test scope（仅数据）。各模块在 `verify` 用 Ant 检查预期
 exec 非空，JaCoCo 在 `verify` 原生合并并生成聚合 HTML/XML/CSV。每个组件独立校验前另检查其 classes 目录及全局 exec，防止
 JaCoCo 因缺少输入而静默跳过。
 

@@ -42,10 +42,10 @@ Controller 不受此规则影响。组件使用 Spring Boot 4 的 `JsonMapperBui
 
 ## 自动装配
 
-- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/LoadUpWebMvcAutoConfiguration.java)
+- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/LoadUpWebMvcAutoConfiguration.java)
 - [`InternalExceptionHandler`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/InternalExceptionHandler.java)：把 `@InternalApi` 异常映射为 `ServiceResult` 协议响应。
 - [`ApiErrorController`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ApiErrorController.java)：区分 Web 与内部容器错误响应。
-- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ResponseHeaderWebAutoConfiguration.java)：仅在 Servlet 应用注册 `ResponseHeaderFilter` 并绑定 `ResponseHeaderProperties`。
+- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/ResponseHeaderWebAutoConfiguration.java)：仅在 Servlet 应用注册 `ResponseHeaderFilter` 并绑定 `ResponseHeaderProperties`。
 
 设计边界与装配路径见 [ARCHITECTURE.md](./#architecture)。
 
@@ -246,8 +246,8 @@ WebMVC 通过 commons-error 的 `TechnicalResultCode` 识别依赖故障，无�
 
 主要入口文件：
 
-- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/LoadUpWebMvcAutoConfiguration.java)
-- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ResponseHeaderWebAutoConfiguration.java)
+- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/LoadUpWebMvcAutoConfiguration.java)
+- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/ResponseHeaderWebAutoConfiguration.java)
 - [`ResponseHeaderFilter`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ResponseHeaderFilter.java)
 - [`ResponseHeaderProperties`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ResponseHeaderProperties.java)
 - [`ApiErrorController`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ApiErrorController.java)
@@ -286,13 +286,13 @@ HTTP 状态并输出 `ServiceResult`，其他错误映射 HTTP 200 失败态；�
 
 ### 装配规则
 
-- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/LoadUpWebMvcAutoConfiguration.java)
+- [`LoadUpWebMvcAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/LoadUpWebMvcAutoConfiguration.java)
   是自动配置入口。
     - `@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)`
     - `@ConditionalOnMissingBean(ApiResponseAdvice.class)`
     - `@ConditionalOnMissingBean(ErrorController.class)`
 
-- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/ResponseHeaderWebAutoConfiguration.java)
+- [`ResponseHeaderWebAutoConfiguration`](https://github.com/loadup-cloud/loadup-framework/blob/main/loadup-components/web/loadup-components-webmvc/src/main/java/io/github/loadup/components/webmvc/autoconfigure/ResponseHeaderWebAutoConfiguration.java)
   仅在 Servlet 应用注册 `ResponseHeaderFilter`，绑定 `loadup.webmvc.response-headers`；未配置规则时不写入任何响应头。
 
 集成方式与配置示例见 [README.md](./)。
