@@ -860,3 +860,8 @@ HTTP /api/** → Controller → App Service → Client DTO 响应
 `UserSensitiveController` 使用方法权限和认证主体调用 app；`SensitiveReadAuditConfiguration` 在可选 `AuditFacade` 存在时装配默认
 recorder，并通过 `afterName` 保持在 `AuditAutoConfiguration` 之后。默认 recorder 的独立事务先提交审计元数据，异常不吞掉；无 audit
 依赖时不装配默认 recorder，app 对明文访问默认拒绝。
+
+### 登录失败审计
+
+用户名最多 50 个 Unicode 码点，登录类型和提供方最多 32 个码点。失败审计记录稳定错误码，按列宽限制身份与来源字段。
+写审计失败时保留最初的认证异常，并记录审计故障类型。

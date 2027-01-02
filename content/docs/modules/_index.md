@@ -52,8 +52,21 @@ Spotless 格式检查和修复独立于 Maven 构建生命周期，可在脚本�
 ## GitHub Actions
 
 [Modules CI](https://github.com/loadup-cloud/loadup-modules/blob/main/.github/workflows/ci.yml) 在 PR、`main`、`develop`、`dev` 的推送和手动运行时触发。工作流使用 JDK 25、
-Maven Daemon 和 Docker，执行单元测试与 Testcontainers 集成测试并打包。JaCoCo 在 CI 中关闭。
-运行详情可下载测试报告。
+Maven Daemon 和 Docker，执行单元测试与 Testcontainers 集成测试并打包。CI 通过 Spotless 检查格式，检查生产代码的跨表 JOIN 和 domain 对 client 模型的直接引用，并用 JaCoCo 合并单测与集成测试的执行数据。
+每个业务 JAR 分开计算行覆盖率和分支覆盖率，兄弟模块的测试也计入。报告与原始数据可在运行详情下载。
+普通推送和 PR 展示覆盖率差距，缺失报告或执行数据会失败。手动运行默认启用 `freeze-check`，封板时必须保留勾选，
+任一业务 JAR 的行覆盖率或有分支时的分支覆盖率低于 90% 即失败。普通快照发布成功不能替代封板验收。
+
+在仓库根目录执行完整封板检查时，须从同一次构建的字节码和执行文件生成报告。
+
+```bash
+python3 scripts/check_module_boundaries.py
+./spotless.sh check -B -ntp -T 1 -Pgithub
+mvnd -B -ntp -T 1 -Pgithub,module-coverage clean verify -Dtestcontainers.reuse.enable=false
+mvnd -B -ntp -N -Pgithub,module-coverage jacoco:merge@merge-modules
+mvnd -B -ntp -T 1 -Pgithub,module-coverage -pl '!loadup-modules-bom' jacoco:report@module-report
+python3 scripts/check_module_coverage.py
+```
 
 向 `main`、`develop` 或 `dev` 推送且验证通过后，发布作业将业务 JAR、BOM 和 POM 上传到
 `loadup-cloud/loadup-packages`。在这些分支手动运行时，可勾选 `publish-packages` 发布。
@@ -228,3 +241,12 @@ BOM 为独立无父 POM 模型，避免“父 POM 导入 BOM、BOM 又继承父 
 ### Database 编译期处理器
 
 持久化入口使用 Spring Data JDBC 或业务 SQL。普通 Spring Data JDBC 聚合 CRUD 复用 Framework 自动审计；手写 SQL 显式维护审计和业务时间。MapStruct 处理器版本通过 Framework BOM 管理。
+
+### 读一致性与模块依赖
+
+Audit、Dictionary、File、Inbox 和 Transfer 的总数与分页记录由同一个独立的只读可重复读事务查询。
+从写事务调用时，分页查询仅能看到已提交的数据。宿主需为挂起的外层事务及独立查询预留连接。
+
+Approval 和 Form 使用 client 契约表达用例输入与输出。与这些类型耦合的仓储接口置于 `app.port`，
+表单编译与校验随用例在 `app` 中实现。基础设施实现端口，domain 不引用 client DTO。
+初始脚本按空库维护，审批和表单的不可变查询字段在写入时与源记录一起保存。

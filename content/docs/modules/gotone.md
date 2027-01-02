@@ -76,7 +76,7 @@ Push 提交每个账号实际签发的设备令牌。同一请求可为一个设
 ```
 
 响应返回 `requestId`、配置版本、受理时间和目标数。相同来源与请求键重试时返回原受理结果，内容冲突会被拒绝。Webhook
-目标由发布版本提供。管理端可以发布、查看各目标的尝试、登记供应商核对结果，或对已确认失败且仍在有效期内的目标登记重试。
+目标由发布版本提供。管理端可以发布、查看各目标的尝试、登记供应商核对结果，或对已确认失败且仍在有效期内的目标登记重试。已取消且尚未发送的目标显示为 `CANCELLED`，不能重试。
 
 宿主启用 Gotone 时需提供 Inbox 接收实现。Gotone 将 `deliveryId` 传给 `InboxReceiver` 作为幂等键，入箱与标记 `SENT`
 共用一个本地事务。收件箱页面调用 `/api/inbox`。Gotone 模块与 HTTP 开关分别为 `loadup.modules.gotone.enabled` 和
@@ -201,3 +201,8 @@ Web 模块按用途注册两个 Controller，均委托给 client Facade。
 
 宿主的 LoadUp WebMVC 默认外部前缀为 `/api`。Web 开关为 `loadup.modules.gotone.web.enabled`
 。渠道、幂等键和投递状态设计见[父级架构](./#architecture)。
+
+### 任务取消与租约时间
+
+对账时，底层任务已取消的 `PENDING` 和 `RETRY_WAIT` 投递进入 `CANCELLED`，不新增尝试、不允许重试。
+已经处于 `SENDING` 的投递仍需按 `UNKNOWN` 核对。租约剩余时间根据数据库会话的本地时间计算，投递有效期依据绝对时间计算。
